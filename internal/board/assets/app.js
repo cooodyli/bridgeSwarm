@@ -1863,7 +1863,7 @@
   }
 
   // Flexible viewport (zoom + pan + fit) for Team graph canvas.
-  const viewport = { scale: 1, tx: 0, ty: 0, dragging: false, moved: false, startX: 0, startY: 0, origTx: 0, origTy: 0 };
+  const viewport = { scale: 1, tx: 0, ty: 0, userTransformed: false, autoFit: null, dragging: false, moved: false, startX: 0, startY: 0, origTx: 0, origTy: 0 };
   function applyViewport() {
     const vp = $('team-viewport');
     if (!vp) return;
@@ -1875,6 +1875,7 @@
     const prev = viewport.scale;
     const next = Math.max(0.45, Math.min(2.5, prev * factor));
     if (next === prev) return;
+    viewport.userTransformed = true;
     if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
       const rect = wrap.getBoundingClientRect();
       const ox = clientX - rect.left;
@@ -1885,11 +1886,21 @@
     viewport.scale = next;
     applyViewport();
   }
-  function fitViewport() {
-    viewport.scale = 1;
-    viewport.tx = 0;
-    viewport.ty = 0;
+  function applyAutoFit() {
+    if (viewport.autoFit) {
+      viewport.scale = viewport.autoFit.scale;
+      viewport.tx = viewport.autoFit.tx;
+      viewport.ty = viewport.autoFit.ty;
+    } else {
+      viewport.scale = 1;
+      viewport.tx = 0;
+      viewport.ty = 0;
+    }
     applyViewport();
+  }
+  function fitViewport() {
+    viewport.userTransformed = false;
+    applyAutoFit();
   }
 
   // Pill width that fits status dot + label (12px medium is ~6.8px a character).
@@ -2129,8 +2140,8 @@
     if (!container) return;
 
     const wrap = $('team-canvas-wrap');
-    const wrapW = Math.max((wrap?.clientWidth || 0) - 2, 520);
-    const g = buildGraphState(s, all, { replaying, upto, expandAll, hideInactive, width: wrapW });
+    const availW = Math.max((wrap?.clientWidth || 0) - 2, 320);
+    const g = buildGraphState(s, all, { replaying, upto, expandAll, hideInactive, width: availW });
     const { nodes, edges, current, curTargets, isCur } = g;
 
     const coordNode = nodes.find((n) => n.m?.role === 'coordinator' || n.id === 'coordinator') || nodes[0] || null;
@@ -2164,27 +2175,34 @@
     }
 
     const totalSlots = visibleWorkers.length + (collapsedWorkers.length ? 1 : 0);
-    const coordW = 220;
-    const coordH = 74;
+    const coordW = 216;
+    const coordH = 78;
     const workerW = 236;
-    const workerH = 58;
+    const workerH = 62;
     const stackH = 44;
     const rowGap = 14;
-    const padY = 34;
+    const padX = 28;
+    const padY = 28;
 
     const rightStackH = visibleWorkers.length * workerH +
       (collapsedWorkers.length ? stackH : 0) +
       Math.max(0, totalSlots - 1) * rowGap;
-    const stageH = Math.max(300, rightStackH + padY * 2 + 24);
-    const gapX = Math.max(100, Math.min(180, wrapW - coordW - workerW - 120));
+    const stageH = Math.max(276, rightStackH + padY * 2 + 28);
     const hasPeerEdges = [...edges.keys()].some((k) => {
       const [a, b] = k.split('>');
       return coordNode && a !== coordNode.id && b !== coordNode.id;
     });
-    const peerMargin = hasPeerEdges ? 76 : 36;
+    const peerMargin = hasPeerEdges ? 58 : 8;
+    const gapX = Math.max(76, Math.min(148, availW - coordW - workerW - peerMargin - padX * 2));
     const contentW = coordW + gapX + workerW + peerMargin;
-    const stageW = Math.max(wrapW, contentW + 48);
-    const startX = Math.max(24, Math.round((stageW - contentW) / 2));
+    const stageW = contentW + padX * 2;
+    const startX = padX;
+
+    // Auto-fit the entire Flow stage cleanly inside availW with generous padding (zero right-edge clipping).
+    const fitScale = Math.max(0.55, Math.min(1, (availW - 8) / stageW));
+    const fitTx = Math.max(4, Math.round((availW - stageW * fitScale) / 2));
+    viewport.autoFit = { scale: fitScale, tx: fitTx, ty: 0 };
+    if (!viewport.userTransformed) applyAutoFit();
 
     const coordX = startX;
     const coordY = Math.round((stageH - coordH) / 2);
@@ -2326,7 +2344,7 @@
       return `<span class="flow-dot ${esc(status)}" title="${esc(statusLabel(status))}"></span>`;
     };
 
-    // Build Coordinator Hub Card HTML.
+    // Build Coordinator Hub Card HTML (with original AGY pixel-art Queen Bee + Provider icon on subtitle).
     let cardsHtml = '';
     if (coordNode) {
       const cm = memberOf(coordNode.id) || coordNode.m;
@@ -2337,23 +2355,28 @@
       const cSel = state.selectedMember === coordNode.id;
       const cCls = ['flow-card', 'is-coord', cStatus === 'working' ? 'is-working' : '', cHot ? 'hot' : '', cSel ? 'selected' : ''].filter(Boolean).join(' ');
       const cPosts = msgCounts.get(coordNode.id) || 0;
+      const cBee = renderBeeAvatar(coordNode.id, cStatus, { small: true });
       cardsHtml += `<div class="${cCls}" data-member="${esc(coordNode.id)}" data-conv="${esc(cm?.conversation_id || '')}" style="left:${coordX}px;top:${coordY}px;width:${coordW}px;height:${coordH}px">` +
+        `<div class="flow-card-body">` +
+        `${cBee}` +
+        `<div class="flow-card-info">` +
         `<div class="flow-card-top">` +
-        `<span class="flow-icon">${providerIconSvg(cProv.cls, 15)}</span>` +
         `<span class="flow-name">${esc(coordNode.id)}</span>` +
         `${statusGlyph(cStatus, false)}` +
-        `<span class="flow-count">${cPosts}</span>` +
+        `<span class="flow-count">${plural(cPosts, 'msg')}</span>` +
         `</div>` +
-        `<div class="flow-sub">${esc(cModel)}</div>` +
+        `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(cProv.cls, 12)}</span><span class="flow-sub-text">${esc(cModel)}</span></div>` +
         `<div class="flow-prog-row">` +
         `<div class="flow-prog-track"><div class="flow-prog-fill" style="width:${pct}%"></div></div>` +
         `<span class="flow-prog-label">${doneW}/${totalW}</span>` +
+        `</div>` +
+        `</div>` +
         `</div>` +
         `<span class="flow-port out" aria-hidden="true"></span>` +
         `</div>`;
     }
 
-    // Build Worker Cards HTML.
+    // Build Worker Cards HTML (with original AGY pixel-art Bee + Provider icon on subtitle).
     for (const n of visibleWorkers) {
       const wp = workerPorts.get(n.id);
       if (!wp) continue;
@@ -2378,15 +2401,20 @@
         hot ? 'hot' : '',
         sel ? 'selected' : '',
       ].filter(Boolean).join(' ');
+      const wBee = renderBeeAvatar(n.id, status, { small: true });
       cardsHtml += `<div class="${cls}" data-member="${esc(n.id)}" data-conv="${esc(m?.conversation_id || '')}" style="left:${wp.x}px;top:${wp.y}px;width:${workerW}px;height:${workerH}px">` +
         `<span class="flow-port in" aria-hidden="true"></span>` +
+        `<div class="flow-card-body">` +
+        `${wBee}` +
+        `<div class="flow-card-info">` +
         `<div class="flow-card-top">` +
-        `<span class="flow-icon">${providerIconSvg(prov.cls, 14)}</span>` +
         `<span class="flow-name">${esc(n.id)}</span>` +
         `${statusGlyph(status, isDone)}` +
         `<span class="flow-count">${plural(posts, 'msg')}</span>` +
         `</div>` +
-        (subText ? `<div class="flow-sub" title="${esc(subText)}">${esc(subText)}</div>` : '') +
+        (subText ? `<div class="flow-sub" title="${esc(subText)}"><span class="flow-prov-icon">${providerIconSvg(prov.cls, 12)}</span><span class="flow-sub-text">${esc(subText)}</span></div>` : '') +
+        `</div>` +
+        `</div>` +
         (hasPeer ? '<span class="flow-port peer" aria-hidden="true"></span>' : '') +
         `</div>`;
     }
@@ -2597,17 +2625,37 @@
     if (!current) {
       cap.classList.add('hidden');
       cap.innerHTML = '';
+      replay.lastCaptionSeq = null;
       return;
     }
     cap.classList.remove('hidden');
-    cap.innerHTML = `<div class="msg-head">
-          <span class="msg-who">
-            <span class="msg-author">${esc(current.agent)}</span>
-            ${recipientsHtml(current)}
-          </span>
-          <span class="ts" title="${esc(`#${current.seq} · ${fmtFull(msgMs(current))}`)}">${esc(fmtClock(msgMs(current)))}</span>
-        </div>
-        <div class="msg-body md open">${md(current.text)}</div>`;
+    const changed = replay.lastCaptionSeq !== current.seq;
+    replay.lastCaptionSeq = current.seq;
+    const curMem = memberOf(current.agent);
+    const curBee = renderBeeAvatar(current.agent, curMem?.status, { small: true });
+    const curTargets = [...(current.mentions || [])].filter((n) => n !== current.agent);
+    const curPills = curTargets.map((t) => {
+      const mc = memberColor(t);
+      return `<button type="button" class="to-pill" style="--mc:${esc(mc)}" data-mention-filter="${esc(t)}">@${esc(t)}</button>`;
+    });
+    if (current.all) curPills.push('<span class="to-pill is-all">@all</span>');
+    let capBody = curTargets.length || current.all ? stripLeadingMentions(current.text) : current.text;
+    const leadTag = String(capBody || '').match(/^\s*(?:\*\*|\*|`|_)?\[(done|stall)\](?:\*\*|\*|`|_)?(?:\s*[:–—-]?\s*|$)/i);
+    if (leadTag) {
+      curPills.push(leadTag[1].toLowerCase() === 'done'
+        ? '<span class="msg-tag msg-tag-done">✓ Done</span>'
+        : '<span class="msg-tag msg-tag-stall">Stall</span>');
+      capBody = capBody.slice(leadTag[0].length);
+    }
+    const pillsHtml = curPills.length ? `<span class="replay-cap-pills">${curPills.join('')}</span>` : '';
+    cap.innerHTML = `<div class="replay-cap-inner${changed ? ' is-enter' : ''}">` +
+      `<div class="replay-cap-head">` +
+      `${curBee}` +
+      `<span class="replay-cap-who"><span class="msg-author">${esc(current.agent)}</span>${pillsHtml}</span>` +
+      `<span class="replay-cap-right"><button type="button" class="chat-seq-chip" data-seq-ref="${current.seq}">#${current.seq}</button><span class="ts" title="${esc(`#${current.seq} · ${fmtFull(msgMs(current))}`)}">${esc(fmtClock(msgMs(current)))}</span></span>` +
+      `</div>` +
+      `<div class="msg-body md open">${md(capBody)}</div>` +
+      `</div>`;
     sizeReplayCaption();
   }
 
@@ -4532,6 +4580,8 @@
   document.querySelectorAll('.gview-btn').forEach((b) => b.addEventListener('click', () => {
     cancelAutoPlay();
     state.graphView = b.dataset.gview;
+    viewport.autoFit = null;
+    viewport.userTransformed = false;
     fitViewport();
     renderGraph();
   }));
@@ -4652,6 +4702,7 @@
         cancelAutoPlay();
       }
       if (viewport.moved) {
+        viewport.userTransformed = true;
         viewport.tx = viewport.origTx + dx;
         viewport.ty = viewport.origTy + dy;
         applyViewport();
