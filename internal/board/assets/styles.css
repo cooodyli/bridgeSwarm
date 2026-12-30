@@ -1088,12 +1088,20 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
   margin-left: 0;
   margin-right: auto;
 }
-.feed .msg.chat-msg.is-coordinator .msg-bubble {
+.feed .msg.chat-msg.is-coordinator .msg-bubble,
+.feed .msg.chat-msg.is-coordinator.msg-grouped .msg-bubble {
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
   border-radius: 10px 4px 10px 10px;
   text-align: left;
+  background: color-mix(in srgb, var(--sw-primary) 3.8%, var(--sw-card));
+  border-color: color-mix(in srgb, var(--sw-primary) 18%, var(--sw-card-border));
+}
+:root[data-theme="dark"] .feed .msg.chat-msg.is-coordinator .msg-bubble,
+:root[data-theme="dark"] .feed .msg.chat-msg.is-coordinator.msg-grouped .msg-bubble {
+  background: color-mix(in srgb, var(--sw-primary) 6.5%, var(--sw-card));
+  border-color: color-mix(in srgb, var(--sw-primary) 24%, var(--sw-card-border));
 }
 .feed .msg.chat-msg.is-coordinator.msg-grouped .msg-bubble {
   border-radius: 10px 8px 10px 10px;
@@ -1259,12 +1267,57 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
 /* Crisp, calm matte chat bubbles (Feishu / modern workspace chat feel) */
 .msg-bubble {
   position: relative;
+  height: auto;
+  overflow: visible;
   background: var(--sw-card);
   border: 1px solid var(--sw-card-border);
   border-radius: 4px 10px 10px 10px;
   padding: 9px 13px;
   min-width: 0;
   transition: border-color 140ms ease;
+}
+.feed .msg.chat-msg .msg-body.clamped {
+  max-height: 220px;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent);
+  mask-image: linear-gradient(to bottom, #000 78%, transparent);
+}
+.feed .msg.chat-msg .msg-body.clamped.open {
+  max-height: none;
+  overflow: visible;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+.feed .msg.chat-msg .msg-more[aria-expanded="false"]:not(:focus-visible) {
+  position: static;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip: auto;
+  white-space: nowrap;
+}
+.feed .msg.chat-msg .msg-more {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 8px;
+  padding: 2px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-fill);
+  color: var(--sw-fg-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color 120ms ease, color 120ms ease, background-color 120ms ease;
+}
+.feed .msg.chat-msg .msg-more:hover {
+  border-color: var(--sw-primary);
+  color: var(--sw-primary);
+}
+.feed .msg.chat-msg .msg-more.hidden {
+  display: none;
 }
 .feed .msg.chat-msg.msg-grouped .msg-bubble {
   border-radius: 8px 10px 10px 10px;
