@@ -294,16 +294,14 @@ func TestPreloadAndStaticAssets(t *testing.T) {
 		ct   string
 		sub  string
 	}{
-		{"/", "text/html", `data-tab="team"`},
+		{"/", "text/html", `data-tab="members"`},
 		{"/index.html", "text/html", `id="ov-flow-card"`},
 		{"/app.js", "application/javascript", "renderOverviewFlow"},
-		{"/app.js", "application/javascript", "renderModelPendant"},
-		{"/app.js", "application/javascript", "renderBeeAvatar"},
-		{"/app.js", "application/javascript", "renderFlow"},
-		{"/app.js", "application/javascript", "OPENAI_LOGO_PATH"},
+		{"/app.js", "application/javascript", "ovf-model-pill"},
+		{"/app.js", "application/javascript", "positionCustomMenu"},
 		{"/hive.js", "application/javascript", "beeFrameSrc"},
-		{"/styles.css", "text/css", ".flow-card"},
-		{"/styles.css", "text/css", ".pixel-bee"},
+		{"/styles.css", "text/css", ".mt-branches"},
+		{"/styles.css", "text/css", ".chat-av-prov"},
 		{"/styles.css", "text/css", ".flow-strand"},
 		{"/styles.css", "text/css", ".to-pill"},
 		{"/hive.css", "text/css", "#tab-team.flow-on"},

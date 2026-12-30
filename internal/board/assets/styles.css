@@ -1139,17 +1139,37 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
 .chat-av.sm { width: 28px; height: 28px; font-size: 11px; }
 .chat-av-dot {
   position: absolute;
-  right: -1px;
-  bottom: -1px;
+  top: -3px;
+  right: -3px;
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  border: 1.5px solid var(--sw-bg);
+  border: 1.5px solid var(--sw-card);
   background: var(--sw-fg-faint);
+  z-index: 2;
 }
 .chat-av-dot.working { background: var(--sw-success); }
+.chat-av-dot.working.is-live { animation: ov-pulse-ring 1.8s ease-in-out infinite; }
 .chat-av-dot.waiting { background: var(--sw-warning); }
 .chat-av-dot.killed { background: var(--sw-fg-faint); opacity: 0.45; }
+
+.chat-av-prov {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: var(--sw-card);
+  border: 1.5px solid var(--sw-card);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+  z-index: 2;
+}
+:root[data-theme="dark"] .chat-av-prov {
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.42);
+}
 
 .chat-col {
   grid-column: 2;
@@ -3025,5 +3045,145 @@ mark.search-hl {
 }
 @media (prefers-reduced-motion: reduce) {
   .ovf-card.is-working,
-  .ov-pulse-dot.is-live { animation: none; }
+  .ov-pulse-dot.is-live,
+  .chat-av-dot.working.is-live { animation: none; }
+}
+
+/* ---- Part 1: Refined Overview Node Anatomy + 2.5D Depth Layering ---- */
+.ovf-card {
+  border-radius: 16px;
+  padding: 10px 13px;
+  z-index: 12;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.03);
+}
+:root[data-theme="dark"] .ovf-card {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 6px 16px rgba(0, 0, 0, 0.18);
+}
+.ovf-card.is-coord {
+  border-radius: 18px;
+  z-index: 50 !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.05);
+}
+:root[data-theme="dark"] .ovf-card.is-coord {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.48), 0 2px 5px rgba(0, 0, 0, 0.30);
+}
+.ovf-card.is-working,
+.ovf-card.is-focal,
+.ovf-card.selected,
+.ovf-card:hover {
+  z-index: 35;
+}
+.ovf-card.is-radial.is-dense-bg {
+  transform: translate(-50%, -50%) scale(0.98);
+}
+
+/* Floating Model Pill above top edge of Overview node card */
+.ovf-model-pill {
+  position: absolute;
+  top: -11px;
+  left: 14px;
+  max-width: calc(100% - 28px);
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--sw-card);
+  border: 1px solid var(--sw-card-border);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.5;
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  pointer-events: none;
+}
+
+/* State-differentiated @name colors */
+.state-name.is-working {
+  color: color-mix(in srgb, var(--mc, var(--sw-primary)) 76%, var(--sw-fg));
+}
+:root[data-theme="dark"] .state-name.is-working {
+  color: color-mix(in srgb, var(--mc, var(--sw-primary)) 82%, #ffffff);
+}
+.state-name.is-waiting,
+.state-name.is-done {
+  color: var(--sw-fg-2);
+}
+.state-name.is-killed,
+.state-name.killed {
+  color: var(--sw-fg-faint);
+}
+
+/* ---- Part 2: Vertical Static Coordinator -> Members Topology Tree ---- */
+.members-tree {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0 24px;
+}
+.mt-root-wrap {
+  position: relative;
+}
+.mt-root-card {
+  border-radius: 14px;
+  border-color: color-mix(in srgb, var(--sw-fg) 14%, var(--sw-card-border));
+}
+.mt-root-prog {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 3px;
+  max-width: 240px;
+}
+.mt-branches {
+  position: relative;
+  margin-left: 20px;
+  padding-left: 20px;
+  padding-top: 10px;
+  border-left: 1.5px solid var(--sw-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mt-group-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sw-fg-faint);
+  padding: 4px 0 0;
+}
+.mt-branch-item {
+  position: relative;
+}
+.mt-branch-item::before {
+  content: '';
+  position: absolute;
+  left: -21.5px;
+  top: 22px;
+  width: 20px;
+  height: 12px;
+  border-left: 1.5px solid var(--sw-border);
+  border-bottom: 1.5px solid var(--sw-border);
+  border-bottom-left-radius: 8px;
+  transform: translateY(-100%);
+  pointer-events: none;
+}
+.mt-card {
+  border-radius: 12px;
+  cursor: default;
+}
+.tm-status.done { color: var(--sw-success); }
+
+/* ---- Ensure Board filter toolbar & popover menus never clip ---- */
+#tab-feed .toolbar,
+#tab-feed #filters,
+#tab-feed .toolbar-row {
+  overflow: visible;
+  position: relative;
+  z-index: 30;
+}
+.cselect-menu {
+  z-index: 9999;
+  max-height: 280px;
+  overflow-y: auto;
 }

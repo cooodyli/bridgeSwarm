@@ -104,7 +104,7 @@
   const params = new URLSearchParams(rawSearch);
   const isRemoteHost = () =>
     window.__ANTIGRAVITY_SIDECAR_CONFIG__?.remoteHost === true;
-  const normalizeTab = (t) => (t === 'members' || t === 'graph' ? 'team' : t);
+  const normalizeTab = (t) => (t === 'team' || t === 'graph' ? 'members' : t);
   const initialTab = normalizeTab(params.get('tab'));
   const urlTabChosen = !!(initialTab && document.querySelector(`.tab[data-tab="${CSS.escape(initialTab)}"]`));
   const currentConv = () => window.sidecar?.conversationId || params.get('conversationId') || '';
@@ -330,7 +330,7 @@
     return window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(key) : '#6366f1';
   }
 
-  function renderBeeAvatar(name, status, { small = false } = {}) {
+  function renderBeeAvatar(name, status, { small = false, showProvider = false } = {}) {
     const m = memberOf(name);
     const isCoord = m?.role === 'coordinator' || name === 'coordinator';
     const beeKey = isCoord ? 'coordinator' : String(name || '?');
@@ -356,9 +356,14 @@
     } else {
       spriteHtml = esc((name || '?').charAt(0).toUpperCase());
     }
-    const dot = st ? `<span class="chat-av-dot ${esc(st)}" title="${esc(statusLabel(st))}"></span>` : '';
+    const dot = st ? `<span class="chat-av-dot ${esc(st)}${isWorking ? ' is-live' : ''}" title="${esc(statusLabel(st))}"></span>` : '';
+    let provBadge = '';
+    if (showProvider && (m?.model || m?.driver)) {
+      const prov = classifyProvider(m?.model, m?.driver);
+      provBadge = `<span class="chat-av-prov" title="${esc(prov.provider || m?.model || '')}">${providerIconSvg(prov.cls, 10)}</span>`;
+    }
     const cls = ['chat-av', 'bee-av', isCoord ? 'is-coord' : '', small ? 'sm' : '', isWorking ? 'is-working' : '', isKilled ? 'is-killed' : ''].filter(Boolean).join(' ');
-    return `<span class="${cls}" style="--av:${esc(color)}" aria-hidden="true">${spriteHtml}${dot}</span>`;
+    return `<span class="${cls}" style="--av:${esc(color)}" aria-hidden="true">${spriteHtml}${dot}${provBadge}</span>`;
   }
 
   function highlightMentions(html) {
@@ -648,8 +653,9 @@
     $('loading').classList.toggle('hidden', view !== 'loading');
     $('board').classList.toggle('hidden', view !== 'board');
     $('empty').classList.toggle('hidden', view !== 'empty');
-    // The graph lays out against its rendered width, so redo it once visible.
-    if (view === 'board' && state.snap && state.tab === 'team') { renderGraph(); renderMembers(); }
+    // The Overview graph lays out against its rendered width, so redo it once visible.
+    if (view === 'board' && state.snap && state.tab === 'members') renderMembers();
+    if (view === 'board' && state.snap && state.tab === 'overview') renderOverview();
     if (view !== 'board') frameTeardown();
     syncWatchdog();
     if (view === 'board' && state.snap && state.tab === 'feed') {
@@ -731,8 +737,7 @@
         ingest(r);
       } else {
         settleParkedHistory(true);
-        if (woke && state.snap && state.tab === 'team') {
-          renderGraph();
+        if (woke && state.snap && state.tab === 'members') {
           renderMembers();
         } else if (woke && state.snap && rawOn() && state.tab === 'raw') {
           renderRaw();
@@ -939,10 +944,7 @@
       updateJump();
     }
     if (state.tab === 'overview') renderOverview();
-    if (state.tab === 'team') {
-      renderMembers();
-      if (graphOn()) renderGraph();
-    }
+    if (state.tab === 'members') renderMembers();
   }
 
   // Completes any `#seq` jump or Graph replay action waiting on newly loaded history.
@@ -1153,15 +1155,7 @@
     renderFeed(newSet);
     if (state.tab === 'overview') renderOverview();
     else renderOverviewChrome();
-    if (state.tab === 'team') {
-      renderMembers();
-      if (graphOn()) {
-        maybeAutoPlayTeam();
-        renderGraph();
-      }
-    } else if (graphOn() && state.graphView === 'mentions' && (state.newEdgeKeys.size > 0 || state.graphHasPulse)) {
-      renderGraph();
-    }
+    if (state.tab === 'members') renderMembers();
     if (rawOn() && state.tab === 'raw') renderRaw();
     settleParkedHistory(true);
     if (newSet.size) {
@@ -1176,7 +1170,7 @@
   // hive.js draws the Overview (plan, running, blocked, planned, the team).
   {
     window.SwarmHive.hooks = {
-      members: () => selectTab('team', false, true),
+      members: () => selectTab('members', false, true),
       member: (name) => {
         const target = name === 'coordinator' ? (window.SwarmHive?.leadName || 'coordinator') : name;
         const m = (state.snap?.members || []).find((x) => x.name === target);
@@ -1790,12 +1784,6 @@
     const s = state.snap;
     if (!container || !s) return;
     const list = members();
-    const activeCount = list.filter((m) => !m.killed).length;
-    const workingCount = list.filter((m) => !m.killed && m.status === 'working').length;
-    const sub = $('team-members-sub');
-    if (sub) {
-      sub.textContent = `${activeCount} active · ${workingCount} working`;
-    }
     if (!list.length) {
       container.innerHTML = '<div class="team-empty">No members yet.</div>';
       return;
@@ -1813,17 +1801,26 @@
         .replace(/[`*_#>-]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
-      if (txt.length > 120) txt = txt.slice(0, 119).trimEnd() + '…';
+      if (txt.length > 130) txt = txt.slice(0, 129).trimEnd() + '…';
       latestExcerpt.set(msg.agent, { seq: msg.seq, text: txt });
     }
 
     const planTasks = (s.plan && typeof s.plan.tasks === 'object' && s.plan.tasks) ? s.plan.tasks : {};
+    const doneSet = workerDoneSet(allMsgs);
+    const coord = list.find((m) => m.role === 'coordinator' || m.name === 'coordinator') || null;
+    const workers = list.filter((m) => m !== coord);
 
-    const renderCard = (m) => {
+    const totalW = workers.filter((m) => !isRoleWorker(m)).length;
+    const doneW = workers.filter((m) => !isRoleWorker(m) && (doneSet.has(m.name) || m.killed)).length;
+    const pct = totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
+
+    const renderMemberCard = (m, { isRoot = false } = {}) => {
       const status = m.killed ? 'killed' : (m.status || 'waiting');
-      const selected = state.selectedMember === m.name;
+      const isWorking = status === 'working';
+      const isDone = !isRoot && doneSet.has(m.name);
+      const mc = memberColor(m.name);
       const pendant = renderModelPendant(m.model, m.driver);
-      const roleTag = m.role === 'coordinator'
+      const roleTag = isRoot
         ? '<span class="chat-role-tag is-lead">Lead</span>'
         : (m.role === 'monitor' || m.role === 'narrator'
             ? `<span class="chat-role-tag">${esc(m.role)}</span>`
@@ -1834,36 +1831,41 @@
         : '';
       const last = latestExcerpt.get(m.name);
       const lastSeq = Number(m.lastPostSeq) || last?.seq || 0;
-      const seqHtml = lastSeq > 0
-        ? `<span class="tm-stat">#${lastSeq}</span>`
-        : '';
+      const seqHtml = lastSeq > 0 ? `<span class="tm-stat">#${lastSeq}</span>` : '';
       const unreadBadge = m.unread > 0 && !m.killed
         ? `<span class="tm-stat unread">${m.unread} unread</span>`
         : '';
-      const excerptText = (status === 'working' && m.activity)
+      const excerptText = (isWorking && m.activity)
         ? m.activity
         : (last?.text || '');
       const excerptHtml = excerptText
         ? `<div class="tm-excerpt" title="${esc(excerptText)}">${esc(excerptText)}</div>`
+        : '';
+      const progHtml = isRoot && totalW > 0
+        ? `<div class="mt-root-prog"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${pct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW} done</span></div>`
         : '';
       const canOpen = Boolean(m.conversation_id && m.local !== false && canOpenConversation());
       const openBtn = canOpen
         ? `<button type="button" class="tm-btn primary" data-open-thread="${esc(m.conversation_id)}" title="Open member thread">Open Thread</button>`
         : '';
       const boardBtn = `<button type="button" class="tm-btn" data-view-board="${esc(m.name)}" title="Filter Board by ${esc(m.name)}">Board</button>`;
-      return `<div class="tm-card ${selected ? 'selected' : ''} ${m.killed ? 'killed' : ''}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
+      const stateCls = isWorking ? 'is-working' : (m.killed ? 'killed' : (isDone ? 'is-done' : 'is-waiting'));
+      const statusText = isWorking ? 'Working' : (isDone ? '✓ Done' : statusLabel(status));
+
+      return `<div class="tm-card mt-card ${isRoot ? 'mt-root-card' : ''} ${stateCls}" style="--mc:${esc(mc)}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
         <div class="tm-main">
-          ${renderBeeAvatar(m.name, status, { small: true })}
+          ${renderBeeAvatar(m.name, status, { small: !isRoot, showProvider: true })}
           <div class="tm-info">
             <div class="tm-top">
-              <span class="tm-name">@${esc(m.name)}</span>
+              <span class="tm-name state-name ${stateCls}">@${esc(m.name)}</span>
               ${roleTag}
               ${taskHtml}
               ${pendant}
               ${seqHtml}
               ${unreadBadge}
-              <span class="tm-status ${esc(status)}"><span class="tm-status-dot"></span>${esc(statusLabel(status))}</span>
+              <span class="tm-status ${isDone && !isWorking ? 'done' : esc(status)}"><span class="tm-status-dot"></span>${esc(statusText)}</span>
             </div>
+            ${progHtml}
             ${excerptHtml}
           </div>
         </div>
@@ -1871,17 +1873,24 @@
       </div>`;
     };
 
-    const activeGroup = list.filter((m) => !m.killed && m.status === 'working');
-    const standingByGroup = list.filter((m) => m.killed || m.status !== 'working');
+    const activeWorkers = workers.filter((m) => !m.killed && m.status === 'working');
+    const standingByWorkers = workers.filter((m) => m.killed || m.status !== 'working');
 
     let html = '';
-    if (activeGroup.length) {
-      html += `<div class="tm-section-label">ACTIVE · ${activeGroup.length}</div>`;
-      html += activeGroup.map(renderCard).join('');
+    if (coord) {
+      html += `<div class="mt-root-wrap">${renderMemberCard(coord, { isRoot: true })}</div>`;
     }
-    if (standingByGroup.length) {
-      html += `<div class="tm-section-label">STANDING BY · ${standingByGroup.length}</div>`;
-      html += standingByGroup.map(renderCard).join('');
+    if (workers.length) {
+      html += '<div class="mt-branches">';
+      if (activeWorkers.length) {
+        html += `<div class="mt-group-label">ACTIVE · ${activeWorkers.length}</div>`;
+        html += activeWorkers.map((m) => `<div class="mt-branch-item">${renderMemberCard(m)}</div>`).join('');
+      }
+      if (standingByWorkers.length) {
+        html += `<div class="mt-group-label">STANDING BY · ${standingByWorkers.length}</div>`;
+        html += standingByWorkers.map((m) => `<div class="mt-branch-item">${renderMemberCard(m)}</div>`).join('');
+      }
+      html += '</div>';
     }
     container.innerHTML = html;
   }
@@ -4350,20 +4359,20 @@
     if (wrap) wrap.style.height = `${H}px`;
 
     const nW = orderedWorkers.length;
-    const coordW = 168;
-    const coordH = 68;
-    const workerW = 164;
-    const workerH = 54;
+    const coordW = 178;
+    const coordH = 72;
+    const workerW = 172;
+    const workerH = 56;
 
     const rx = nW <= 2
-      ? Math.max(150, Math.min(240, (W - workerW - 64) / 2))
-      : Math.max(168, Math.min(310, (W - workerW - 64) / 2));
+      ? Math.max(155, Math.min(245, (W - workerW - 64) / 2))
+      : Math.max(176, Math.min(315, (W - workerW - 64) / 2));
     const ry = nW <= 2
-      ? Math.max(110, Math.min(150, (H - workerH - 56) / 2))
-      : Math.max(132, Math.min(185, (H - workerH - 56) / 2));
+      ? Math.max(115, Math.min(155, (H - workerH - 56) / 2))
+      : Math.max(138, Math.min(192, (H - workerH - 56) / 2));
 
-    const stageW = Math.max(W, Math.ceil((rx + workerW / 2 + 28) * 2));
-    const stageH = Math.max(H, Math.ceil((ry + workerH / 2 + 28) * 2));
+    const stageW = Math.max(W, Math.ceil((rx + workerW / 2 + 44) * 2));
+    const stageH = Math.max(H, Math.ceil((ry + workerH / 2 + 44) * 2));
     const cx = stageW / 2;
     const cy = stageH / 2;
 
@@ -4379,17 +4388,63 @@
       });
     });
 
-    // Exact bounding box of all placed cards + 24px padding -> dead-center in (W, H) at near 1.0x.
+    // Pairwise AABB anti-overlap separation pass (14 iterations) so 6-9+ workers never collide
+    // and no worker collides with the center Coordinator or top floating model pills.
+    const minGapX = 16;
+    const minGapY = 24;
+    for (let iter = 0; iter < 14; iter++) {
+      // 1. Separate worker-worker pairs
+      for (let i = 0; i < nW; i++) {
+        const pi = nodeCenter.get(orderedWorkers[i].name);
+        for (let j = i + 1; j < nW; j++) {
+          const pj = nodeCenter.get(orderedWorkers[j].name);
+          const dx = pj.x - pi.x;
+          const dy = pj.y - pi.y;
+          const overlapX = (workerW + minGapX) - Math.abs(dx);
+          const overlapY = (workerH + minGapY) - Math.abs(dy);
+          if (overlapX > 0 && overlapY > 0) {
+            if (overlapX < overlapY) {
+              const push = (overlapX / 2) * (dx >= 0 ? 1 : -1);
+              pi.x -= push;
+              pj.x += push;
+            } else {
+              const push = (overlapY / 2) * (dy >= 0 ? 1 : -1);
+              pi.y -= push;
+              pj.y += push;
+            }
+          }
+        }
+      }
+      // 2. Keep every worker clear of the center Coordinator card
+      for (let i = 0; i < nW; i++) {
+        const pi = nodeCenter.get(orderedWorkers[i].name);
+        const dx = pi.x - cx;
+        const dy = pi.y - cy;
+        const needX = (coordW + workerW) / 2 + minGapX;
+        const needY = (coordH + workerH) / 2 + minGapY;
+        const overlapX = needX - Math.abs(dx);
+        const overlapY = needY - Math.abs(dy);
+        if (overlapX > 0 && overlapY > 0) {
+          if (overlapX < overlapY) {
+            pi.x += overlapX * (dx >= 0 ? 1 : -1);
+          } else {
+            pi.y += overlapY * (dy >= 0 ? 1 : -1);
+          }
+        }
+      }
+    }
+
+    // Exact bounding box of all placed cards (including -11px floating top model pill) + 24px padding.
     let minX = cx - coordW / 2;
     let maxX = cx + coordW / 2;
-    let minY = cy - coordH / 2;
+    let minY = cy - coordH / 2 - 16;
     let maxY = cy + coordH / 2;
     for (const wm of orderedWorkers) {
       const p = nodeCenter.get(wm.name);
       if (!p) continue;
       minX = Math.min(minX, p.x - workerW / 2);
       maxX = Math.max(maxX, p.x + workerW / 2);
-      minY = Math.min(minY, p.y - workerH / 2);
+      minY = Math.min(minY, p.y - workerH / 2 - 16);
       maxY = Math.max(maxY, p.y + workerH / 2);
     }
     const pad = 24;
@@ -4494,49 +4549,56 @@
       return `<div class="ovf-card-actions">${openBtn}<button type="button" class="ovf-act-btn" data-ovf-board="${esc(m.name)}">Board</button></div>`;
     };
 
-    // 6. Center Coordinator Hub Card + 360° Worker Cards (live-state-driven).
+    // 6. Center Coordinator Hub Card + 360° Worker Cards (floating top model pill, corner provider badge, 2.5D depth).
     const cStatus = coord.killed ? 'killed' : (coord.status || 'waiting');
-    const cProv = classifyProvider(coord.model, coord.driver);
-    const cModel = formatModelLabel(coord.model) || 'Coordinator';
+    const cModel = formatModelLabel(coord.model);
     const cPct = totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
     const cHot = Boolean(current && (coord.name === current.agent || curTargets.has(coord.name)));
     const cLiveWorking = !replaying && cStatus === 'working';
     const hasActiveFocal = Boolean((!replaying && anyWorking) || (replaying && current));
     const cFocal = replaying ? cHot : cLiveWorking;
-    const cCls = ['ovf-card', 'is-coord', 'is-radial', cLiveWorking ? 'is-working' : '', cFocal ? 'is-focal' : '', cHot ? 'hot' : '', ovFlow.selected === coord.name ? 'selected' : ''].filter(Boolean).join(' ');
+    const cMc = memberColor(coord.name);
+    const cStateCls = cLiveWorking ? 'is-working' : (coord.killed ? 'is-killed' : 'is-waiting');
+    const cCls = ['ovf-card', 'is-coord', 'is-radial', cStateCls, cFocal ? 'is-focal' : '', cHot ? 'hot' : '', ovFlow.selected === coord.name ? 'selected' : ''].filter(Boolean).join(' ');
+    const cModelPill = cModel ? `<span class="ovf-model-pill" title="${esc(coord.model || cModel)}">${esc(cModel)}</span>` : '';
+    const cSubText = cLiveWorking && coord.activity ? coord.activity : (cLiveWorking ? '● Working' : 'Coordinator');
 
-    let cardsHtml = `<div class="${cCls}" data-member="${esc(coord.name)}" style="left:${cx.toFixed(1)}px;top:${cy.toFixed(1)}px;width:${coordW}px">` +
+    let cardsHtml = `<div class="${cCls}" style="left:${cx.toFixed(1)}px;top:${cy.toFixed(1)}px;width:${coordW}px;--mc:${esc(cMc)}" data-member="${esc(coord.name)}">` +
+      `${cModelPill}` +
       `<div class="flow-card-body">` +
-      `${renderBeeAvatar(coord.name, cStatus, { small: true })}` +
+      `${renderBeeAvatar(coord.name, cStatus, { small: true, showProvider: true })}` +
       `<div class="flow-card-info">` +
-      `<div class="flow-card-top"><span class="flow-name">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
-      `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(cProv.cls, 12)}</span><span class="flow-sub-text">${esc(cLiveWorking && coord.activity ? coord.activity : cModel)}</span></div>` +
+      `<div class="flow-card-top"><span class="flow-name state-name ${cStateCls}">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
+      `<div class="flow-sub"><span class="flow-sub-text">${esc(cSubText)}</span></div>` +
       `<div class="flow-prog-row"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${cPct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW}</span></div>` +
       `</div></div>` +
       `${quickActionsHtml(coord)}` +
       `</div>`;
 
+    const isDense = nW > 10;
     for (const wm of orderedWorkers) {
       const pos = nodeCenter.get(wm.name);
       if (!pos) continue;
       const st = wm.killed ? 'killed' : (wm.status || 'waiting');
       const isDone = doneSet.has(wm.name);
       const isLiveWorking = !replaying && st === 'working';
-      const prov = classifyProvider(wm.model, wm.driver);
       const modelLbl = formatModelLabel(wm.model);
-      const liveText = isLiveWorking
-        ? (wm.activity || 'Working')
+      const wMc = memberColor(wm.name);
+      const statusText = isLiveWorking
+        ? (wm.activity || '● Working')
         : (isDone ? '✓ Done' : statusLabel(st));
       const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
       const wFocal = replaying ? hot : isLiveWorking;
-      const cls = ['ovf-card', 'is-worker', 'is-radial', isLiveWorking ? 'is-working' : '', wFocal ? 'is-focal' : '', isDone ? 'is-done' : '', st === 'killed' ? 'is-killed' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
-      cardsHtml += `<div class="${cls}" data-member="${esc(wm.name)}" style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;width:${workerW}px">` +
+      const wStateCls = isLiveWorking ? 'is-working' : (wm.killed ? 'is-killed' : (isDone ? 'is-done' : 'is-waiting'));
+      const cls = ['ovf-card', 'is-worker', 'is-radial', wStateCls, wFocal ? 'is-focal' : '', isDense && !wFocal ? 'is-dense-bg' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
+      const modelPill = modelLbl ? `<span class="ovf-model-pill" title="${esc(wm.model || modelLbl)}">${esc(modelLbl)}</span>` : '';
+      cardsHtml += `<div class="${cls}" style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;width:${workerW}px;--mc:${esc(wMc)}" data-member="${esc(wm.name)}">` +
+        `${modelPill}` +
         `<div class="flow-card-body">` +
-        `${renderBeeAvatar(wm.name, isLiveWorking ? 'working' : st, { small: true })}` +
+        `${renderBeeAvatar(wm.name, isLiveWorking ? 'working' : st, { small: true, showProvider: true })}` +
         `<div class="flow-card-info">` +
-        `<div class="flow-card-top"><span class="flow-name">@${esc(wm.name)}</span><span class="flow-count">${msgCounts.get(wm.name) || 0}</span></div>` +
-        `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(prov.cls, 12)}</span><span class="flow-sub-text" title="${esc(isLiveWorking && wm.activity ? wm.activity : modelLbl)}">${esc(isLiveWorking && wm.activity ? wm.activity : (modelLbl || liveText))}</span>` +
-        `${(modelLbl && !(isLiveWorking && wm.activity)) ? `<span class="ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : esc(st))}">${isLiveWorking ? '● Working' : esc(liveText)}</span>` : ''}</div>` +
+        `<div class="flow-card-top"><span class="flow-name state-name ${wStateCls}">@${esc(wm.name)}</span><span class="flow-count">${msgCounts.get(wm.name) || 0}</span></div>` +
+        `<div class="flow-sub"><span class="ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : esc(st))}" title="${esc(statusText)}">${esc(statusText)}</span></div>` +
         `</div></div>` +
         `${quickActionsHtml(wm)}` +
         `</div>`;
@@ -5167,7 +5229,7 @@
   }
 
   // ---------- events ----------
-  const TABS = ['overview', 'feed', 'team', 'raw'];
+  const TABS = ['overview', 'feed', 'members', 'raw'];
   // byUser: an explicit choice, which stops the Overview/Board auto-pick.
   function selectTab(rawTab, focus = false, byUser = false) {
     const tab = normalizeTab(rawTab);
@@ -5181,13 +5243,7 @@
     });
     document.querySelectorAll('.tab-body').forEach((x) => x.classList.toggle('active', x.id === `tab-${tab}`));
     state.tab = tab;
-    if (state.snap && tab === 'team') {
-      renderMembers();
-      if (graphOn()) {
-        maybeAutoPlayTeam();
-        renderGraph();
-      }
-    }
+    if (state.snap && tab === 'members') renderMembers();
     if (state.snap && tab === 'overview') renderOverview();
     if (state.snap && tab === 'raw') renderRaw();
     if (state.snap && tab === 'feed') flushFeedLayout();
@@ -5216,7 +5272,18 @@
     clearFilters();
     closeAllCustomSelects();
   });
-  // Custom popover dropdowns (From / To / Channel): open, select, click-outside, Escape.
+  // Custom popover dropdowns (From / To / Channel): fixed-positioned so never clipped by .toolbar.
+  function positionCustomMenu(btn, menu) {
+    if (!btn || !menu) return;
+    const r = btn.getBoundingClientRect();
+    const menuH = Math.min(280, menu.scrollHeight || 220);
+    const spaceBelow = window.innerHeight - r.bottom - 8;
+    const openUp = spaceBelow < Math.min(180, menuH) && r.top > spaceBelow;
+    menu.style.position = 'fixed';
+    menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - 200))}px`;
+    menu.style.top = openUp ? `${Math.max(8, r.top - menuH - 5)}px` : `${r.bottom + 5}px`;
+    menu.style.zIndex = '9999';
+  }
   document.querySelectorAll('.cselect').forEach((wrap) => {
     const btn = wrap.querySelector('.cselect-btn');
     const menu = wrap.querySelector('.cselect-menu');
@@ -5227,6 +5294,7 @@
       wrap.classList.toggle('open', willOpen);
       btn.setAttribute('aria-expanded', String(willOpen));
       menu?.classList.toggle('hidden', !willOpen);
+      if (willOpen) positionCustomMenu(btn, menu);
     });
     menu?.addEventListener('click', (e) => {
       const opt = e.target.closest('.cselect-opt');
@@ -5246,6 +5314,8 @@
   document.addEventListener('click', (e) => {
     if (!e.target.closest('.cselect')) closeAllCustomSelects();
   });
+  window.addEventListener('scroll', () => closeAllCustomSelects(), { passive: true });
+  window.addEventListener('resize', () => closeAllCustomSelects(), { passive: true });
   // Smooth mouse-wheel horizontal scroll for the member chips strip.
   $('agents')?.addEventListener('wheel', (e) => {
     if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && $('agents').scrollWidth > $('agents').clientWidth) {
@@ -5393,7 +5463,7 @@
     fitViewport();
     renderGraph();
   }));
-  $('graph').addEventListener('click', (e) => {
+  $('graph')?.addEventListener('click', (e) => {
     if (viewport.moved) return;
     const g = e.target.closest('.node');
     if (!g) return;
@@ -5405,7 +5475,7 @@
     }
     if (g.dataset.conv) openConversation(g.dataset.conv);
   });
-  $('graph').addEventListener('mouseover', (e) => {
+  $('graph')?.addEventListener('mouseover', (e) => {
     const g = e.target.closest('.node');
     const name = g?.dataset.member || null;
     if (name !== state.hoveredMember) {
@@ -5413,7 +5483,7 @@
       applyGraphHighlight(state.hoveredMember || state.selectedMember);
     }
   });
-  $('graph').addEventListener('mouseleave', () => {
+  $('graph')?.addEventListener('mouseleave', () => {
     if (state.hoveredMember !== null) {
       state.hoveredMember = null;
       applyGraphHighlight(state.selectedMember);
@@ -5433,16 +5503,11 @@
       const sel = $('f-agent');
       if (sel && target) {
         sel.value = target;
-        sel.classList.add('set');
+        syncCustomSelect('f-agent');
       }
       selectTab('feed', false, true);
       if (state.snap) renderFeed();
       return;
-    }
-    const card = e.target.closest('.tm-card[data-member]');
-    if (card) {
-      cancelAutoPlay();
-      selectTeamMember(card.dataset.member, { focusGraph: true });
     }
   });
   // Zoom, pan, card interaction & fit controls on the Team graph canvas.
@@ -5554,7 +5619,7 @@
       if (state.snap && state.tab === 'team') renderGraph();
     });
   }
-  $('replay-caption').addEventListener('click', (e) => {
+  $('replay-caption')?.addEventListener('click', (e) => {
     const seqRef = e.target.closest('[data-seq-ref], [data-ov-seq]');
     if (seqRef) {
       const targetSeq = Number(seqRef.dataset.seqRef || seqRef.dataset.ovSeq);
@@ -5575,14 +5640,14 @@
     }
     setTimeout(() => { label.textContent = 'Copy'; }, 1200);
   });
-  $('g-all').addEventListener('input', () => state.snap && renderGraph());
+  $('g-all')?.addEventListener('input', () => state.snap && renderGraph());
   $('g-hide-inactive')?.addEventListener('input', () => state.snap && renderGraph());
-  $('replay-play').addEventListener('click', () => state.snap && replayToggle());
-  $('replay-start').addEventListener('click', () => state.snap && replaySeek(0));
-  $('replay-back').addEventListener('click', () => state.snap && replaySeek((replay.idx ?? totalGraphCount()) - 1));
-  $('replay-fwd').addEventListener('click', () => state.snap && replaySeek((replay.idx ?? totalGraphCount()) + 1));
-  $('replay-live').addEventListener('click', () => state.snap && replayLive());
-  $('replay-slider').addEventListener('input', (e) => state.snap && replaySeek(parseInt(e.target.value, 10)));
+  $('replay-play')?.addEventListener('click', () => state.snap && replayToggle());
+  $('replay-start')?.addEventListener('click', () => state.snap && replaySeek(0));
+  $('replay-back')?.addEventListener('click', () => state.snap && replaySeek((replay.idx ?? totalGraphCount()) - 1));
+  $('replay-fwd')?.addEventListener('click', () => state.snap && replaySeek((replay.idx ?? totalGraphCount()) + 1));
+  $('replay-live')?.addEventListener('click', () => state.snap && replayLive());
+  $('replay-slider')?.addEventListener('input', (e) => state.snap && replaySeek(parseInt(e.target.value, 10)));
   $('graph-export-gif')?.addEventListener('click', () => state.snap && exportGraphGif());
   $('gif-modal-close')?.addEventListener('click', closeGifModal);
   $('gif-modal')?.addEventListener('click', (e) => {
@@ -5601,10 +5666,6 @@
         return;
       }
     }
-    if (state.tab !== 'team' || !state.snap || e.target.matches('input, select, textarea, button, [role="tab"]')) return;
-    if (e.key === ' ') { e.preventDefault(); replayToggle(); }
-    else if (e.key === 'ArrowLeft') replaySeek((replay.idx ?? totalGraphCount()) - 1);
-    else if (e.key === 'ArrowRight') replaySeek((replay.idx ?? totalGraphCount()) + 1);
   });
   const wakeIfVisible = () => {
     if (isHidden()) {
@@ -5627,7 +5688,6 @@
     if (wakeIfVisible() || isHidden()) return;
     resizeRaf = requestAnimationFrame(() => {
       if (isHidden() || !state.snap) return;
-      if (state.tab === 'team') renderGraph();
       if (state.tab === 'overview') renderOverviewFlow();
       if (state.tab === 'feed') {
         measureClamps();
@@ -5638,21 +5698,23 @@
     });
   });
 
-  // URL params: ?tab=overview|feed|team|members|graph|raw; ?replay=N;
+  // URL params: ?tab=overview|feed|members|team|graph|raw; ?replay=N;
   // ?narrator=plain; ?conversationId=X stands in for the pane's conversation
   // when the page is opened standalone.
   if (urlTabChosen) selectTab(initialTab, false, true);
   if (params.get('replay'))
     replay.idx = parseInt(params.get('replay'), 10) || 0;
-  $('replay-play').innerHTML = ICON.play;
-  $('replay-play').dataset.icon = 'play';
+  if ($('replay-play')) {
+    $('replay-play').innerHTML = ICON.play;
+    $('replay-play').dataset.icon = 'play';
+  }
   poll();
   // Member state and the date shown on clock times change with the clock, so
   // refresh them on a ticker.
   setInterval(() => {
     if (isHidden() || !state.snap || state.view !== 'board') return;
     renderMeta();
-    if (state.tab === 'team') renderMembers();
+    if (state.tab === 'members') renderMembers();
     if (state.tab === 'overview') renderOverviewChrome();
   }, 5000);
 })();
