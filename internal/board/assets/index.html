@@ -56,6 +56,22 @@
            (tab and all) until the swarm has a view.json or view.html. -->
       <section id="tab-overview" class="tab-body" role="tabpanel" aria-labelledby="tabbtn-overview" data-testid="swarm-overview">
         <div id="ov-status" class="ov-status" data-testid="swarm-overview-status"></div>
+        <section id="ov-flow-card" class="ov-flow-card hidden" data-testid="swarm-overview-flow">
+          <div class="ov-flow-head">
+            <div id="ov-flow-pulse" class="ov-flow-pulse" data-testid="swarm-overview-pulse"></div>
+            <div class="ov-flow-controls" role="group" aria-label="Collaboration graph controls">
+              <button type="button" id="ov-flow-all" class="ov-ctrl-btn" aria-pressed="false" title="Show all bidirectional @mention links and counts" data-testid="ov-flow-all">All links</button>
+              <button type="button" id="ov-flow-replay" class="ov-ctrl-btn" aria-pressed="false" title="Replay collaboration timeline" data-testid="ov-flow-replay">Replay</button>
+              <button type="button" id="ov-flow-fit" class="ov-ctrl-btn" title="Fit graph to view" data-testid="ov-flow-fit">Fit</button>
+            </div>
+          </div>
+          <div id="ov-flow-wrap" class="ov-flow-wrap" data-testid="ov-flow-wrap">
+            <div id="ov-flow-viewport" class="ov-flow-viewport">
+              <div id="ov-flow-canvas" class="ov-flow-canvas"></div>
+            </div>
+          </div>
+          <div id="ov-flow-ticker" class="ov-flow-ticker hidden" data-testid="ov-flow-ticker"></div>
+        </section>
         <div id="ov-system" class="ov-system hidden" role="list" aria-label="System alerts" data-testid="swarm-overview-system"></div>
         <div id="ov-notice" class="ov-notice hidden" role="status" data-testid="swarm-overview-notice"></div>
         <div id="ov-label" class="ov-label hidden" data-testid="swarm-overview-label">

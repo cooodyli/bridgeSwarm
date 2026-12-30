@@ -295,7 +295,8 @@ func TestPreloadAndStaticAssets(t *testing.T) {
 		sub  string
 	}{
 		{"/", "text/html", `data-tab="team"`},
-		{"/index.html", "text/html", `class="cselect-menu hidden"`},
+		{"/index.html", "text/html", `id="ov-flow-card"`},
+		{"/app.js", "application/javascript", "renderOverviewFlow"},
 		{"/app.js", "application/javascript", "renderModelPendant"},
 		{"/app.js", "application/javascript", "renderBeeAvatar"},
 		{"/app.js", "application/javascript", "renderFlow"},

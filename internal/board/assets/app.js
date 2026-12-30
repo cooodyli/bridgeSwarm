@@ -621,6 +621,7 @@
     state.selectedMember = null;
     state.hoveredMember = null;
     state.flowCompletedExpanded = false;
+    ovFlowReset();
     flushHistoryWaiters();
     Object.assign(state, freshCaches());
     $('f-agent').value = '';
@@ -3905,7 +3906,7 @@
   // The Overview tab exists where the built-in Overview is on, else once the
   // narrator has written a view.json or view.html; otherwise the pane is the plain Board.
   const viewExists = () => !!state.snap?.view?.exists;
-  const overviewOn = () => !!state.snap?.builtinOverview || viewExists();
+  const overviewOn = () => !!(state.snap && (state.snap.builtinOverview || viewExists() || state.snap.members?.length || state.snap.messages?.length));
   // The Graph and Raw tabs exist only where their flags are on
   // (enable-swarm-graph-tab, enable-swarm-raw-tab).
   const graphOn = () => !!state.snap?.graphTab;
@@ -4048,11 +4049,513 @@
     return '';
   }
 
+  // ----- Unified Bridge Flow Collaboration Graph (Overview) -----
+  const ovFlow = {
+    allLinks: false,
+    selected: null,
+    hovered: null,
+    replayIdx: null,
+    playing: false,
+    timer: null,
+    lastTickerSeq: null,
+    animatedSeq: null,
+    scale: 1,
+    tx: 0,
+    ty: 0,
+    userTransformed: false,
+    autoFit: null,
+    dragging: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    origTx: 0,
+    origTy: 0,
+  };
+
+  function ovFlowStopReplay() {
+    ovFlow.playing = false;
+    clearTimeout(ovFlow.timer);
+    ovFlow.timer = null;
+  }
+
+  function ovFlowReset() {
+    ovFlowStopReplay();
+    ovFlow.allLinks = false;
+    ovFlow.selected = null;
+    ovFlow.hovered = null;
+    ovFlow.replayIdx = null;
+    ovFlow.lastTickerSeq = null;
+    ovFlow.animatedSeq = null;
+    ovFlow.userTransformed = false;
+    ovFlow.autoFit = null;
+    ovFlow.scale = 1;
+    ovFlow.tx = 0;
+    ovFlow.ty = 0;
+  }
+
+  function ovFlowApplyViewport() {
+    const vp = $('ov-flow-viewport');
+    if (!vp) return;
+    vp.style.transform = `translate(${ovFlow.tx.toFixed(1)}px, ${ovFlow.ty.toFixed(1)}px) scale(${ovFlow.scale.toFixed(3)})`;
+  }
+
+  function ovFlowFit() {
+    ovFlow.userTransformed = false;
+    if (ovFlow.autoFit) {
+      ovFlow.scale = ovFlow.autoFit.scale;
+      ovFlow.tx = ovFlow.autoFit.tx;
+      ovFlow.ty = ovFlow.autoFit.ty;
+    } else {
+      ovFlow.scale = 1;
+      ovFlow.tx = 0;
+      ovFlow.ty = 0;
+    }
+    ovFlowApplyViewport();
+  }
+
+  function ovFlowTick() {
+    const all = graphMsgs();
+    if (!ovFlow.playing || ovFlow.replayIdx === null) return;
+    ovFlow.replayIdx += 1;
+    if (ovFlow.replayIdx >= all.length) {
+      ovFlow.playing = false;
+      renderOverviewFlow();
+      ovFlow.timer = setTimeout(() => {
+        ovFlow.replayIdx = null;
+        renderOverviewFlow();
+      }, 900);
+      return;
+    }
+    renderOverviewFlow();
+    ovFlow.timer = setTimeout(ovFlowTick, 720);
+  }
+
+  function ovFlowToggleReplay() {
+    if (ovFlow.playing) {
+      ovFlowStopReplay();
+      renderOverviewFlow();
+      return;
+    }
+    const all = graphMsgs();
+    if (!all.length) return;
+    if (ovFlow.replayIdx === null || ovFlow.replayIdx >= all.length) ovFlow.replayIdx = 0;
+    ovFlow.playing = true;
+    renderOverviewFlow();
+    ovFlow.timer = setTimeout(ovFlowTick, 350);
+  }
+
+  function ovFlowApplyFocus() {
+    const stage = $('ov-flow-canvas')?.querySelector('.ovf-stage');
+    if (!stage) return;
+    const focus = ovFlow.hovered || ovFlow.selected;
+    const showAll = ovFlow.allLinks;
+
+    stage.classList.toggle('has-focus', Boolean(focus));
+    stage.classList.toggle('show-all-links', showAll);
+
+    if (!focus) {
+      stage.querySelectorAll('.ovf-card, .ovf-link-group').forEach((el) => {
+        el.classList.remove('hl', 'dimmed');
+      });
+      stage.querySelectorAll('.ovf-card').forEach((el) => {
+        el.classList.toggle('selected', el.dataset.member === ovFlow.selected);
+      });
+      return;
+    }
+
+    const connected = new Set([focus]);
+    stage.querySelectorAll('.ovf-link-group').forEach((el) => {
+      const from = el.dataset.from;
+      const to = el.dataset.to;
+      const match = from === focus || to === focus;
+      el.classList.toggle('hl', match);
+      el.classList.toggle('dimmed', !match);
+      if (match) {
+        connected.add(from);
+        connected.add(to);
+      }
+    });
+    stage.querySelectorAll('.ovf-card').forEach((el) => {
+      const name = el.dataset.member;
+      el.classList.toggle('selected', name === ovFlow.selected);
+      el.classList.toggle('hl', connected.has(name));
+      el.classList.toggle('dimmed', !connected.has(name));
+    });
+  }
+
+  function renderOverviewFlow() {
+    const card = $('ov-flow-card');
+    const canvas = $('ov-flow-canvas');
+    const pulseEl = $('ov-flow-pulse');
+    const tickerEl = $('ov-flow-ticker');
+    const s = state.snap;
+    if (!card || !canvas || !s) return;
+
+    const allMembers = members();
+    if (!allMembers.length) {
+      card.classList.add('hidden');
+      return;
+    }
+    card.classList.remove('hidden');
+
+    const all = graphMsgs();
+    const replaying = ovFlow.replayIdx !== null;
+    const upto = replaying ? Math.min(ovFlow.replayIdx, all.length) : all.length;
+    const shownMsgs = replaying ? all.slice(0, upto) : all;
+    const current = shownMsgs.length ? shownMsgs[shownMsgs.length - 1] : null;
+    const doneSet = workerDoneSet(shownMsgs);
+
+    // Controls sync.
+    const allBtn = $('ov-flow-all');
+    if (allBtn) {
+      allBtn.classList.toggle('on', ovFlow.allLinks);
+      allBtn.setAttribute('aria-pressed', String(ovFlow.allLinks));
+    }
+    const repBtn = $('ov-flow-replay');
+    if (repBtn) {
+      repBtn.classList.toggle('on', ovFlow.playing || replaying);
+      repBtn.setAttribute('aria-pressed', String(ovFlow.playing));
+      repBtn.textContent = ovFlow.playing ? 'Pause' : (replaying ? `Step ${upto}/${all.length}` : 'Replay');
+      repBtn.disabled = !all.length;
+    }
+
+    // Separate coordinator and workers (include active role workers only if they posted).
+    const coord = allMembers.find((m) => m.role === 'coordinator' || m.name === 'coordinator') || allMembers[0];
+    const workers = allMembers.filter((m) => m !== coord && (!isRoleWorker(m) || (m.posts || 0) > 0));
+
+    const workingW = workers.filter((m) => !m.killed && m.status === 'working').length;
+    const waitingW = workers.filter((m) => !m.killed && m.status !== 'working').length;
+    const doneW = workers.filter((m) => doneSet.has(m.name) || m.killed).length;
+    const totalW = workers.length;
+    const sysAlerts = Array.isArray(s.systemAttention) ? s.systemAttention.length : 0;
+
+    // 1. Situation Header pulse (<2s health).
+    if (pulseEl) {
+      let pulseHtml = '';
+      if (replaying) {
+        pulseHtml = `<span class="ov-pulse-dot working"></span><span class="ov-pulse-main">Replaying ${upto} of ${all.length}</span>`;
+      } else if (workingW > 0) {
+        pulseHtml = `<span class="ov-pulse-dot working"></span><span class="ov-pulse-main">${workingW} working</span>` +
+          (waitingW > 0 ? `<span class="ov-pulse-sep">·</span><span class="ov-pulse-muted">${waitingW} waiting</span>` : '');
+      } else if (totalW > 0 && doneW >= totalW) {
+        pulseHtml = `<span class="ov-pulse-check">✓</span><span class="ov-pulse-main">Mission complete</span>` +
+          `<span class="ov-pulse-sep">·</span><span class="ov-pulse-muted">${doneW}/${totalW} done</span>`;
+      } else {
+        pulseHtml = `<span class="ov-pulse-dot waiting"></span><span class="ov-pulse-main">${waitingW} waiting</span>` +
+          (totalW > 0 ? `<span class="ov-pulse-sep">·</span><span class="ov-pulse-muted">${doneW}/${totalW} done</span>` : '');
+      }
+      if (sysAlerts > 0) {
+        pulseHtml += `<span class="ov-pulse-warn" title="${plural(sysAlerts, 'alert')}">! ${sysAlerts}</span>`;
+      }
+      pulseEl.innerHTML = pulseHtml;
+    }
+
+    // 2. Count per-member messages and directed @mention edges.
+    const msgCounts = new Map();
+    const directedCounts = new Map(); // "from>to" -> count
+    const pairTotals = new Map(); // "a|b" -> { a, b, ab, ba, total }
+    for (const m of shownMsgs) {
+      msgCounts.set(m.agent, (msgCounts.get(m.agent) || 0) + 1);
+      const { direct } = targetsOf(m, false);
+      for (const to of direct) {
+        if (to === m.agent) continue;
+        const dk = `${m.agent}>${to}`;
+        directedCounts.set(dk, (directedCounts.get(dk) || 0) + 1);
+        const a = m.agent < to ? m.agent : to;
+        const b = m.agent < to ? to : m.agent;
+        const pk = `${a}|${b}`;
+        const rec = pairTotals.get(pk) || { a, b, ab: 0, ba: 0, total: 0 };
+        if (m.agent === a) rec.ab++; else rec.ba++;
+        rec.total++;
+        pairTotals.set(pk, rec);
+      }
+    }
+
+    const curTargets = new Set();
+    if (current) {
+      const { direct, viaAll } = targetsOf(current, false);
+      for (const t of [...direct, ...viaAll]) curTargets.add(t);
+    }
+    const isCurEdge = (from, to) => Boolean(current && current.agent === from && curTargets.has(to));
+
+    // 3. Organize workers into lightweight plan.threads groups (or single clean column).
+    const workerByName = new Map(workers.map((m) => [m.name, m]));
+    const planThreads = Array.isArray(s.plan?.threads) ? s.plan.threads : [];
+    const groups = [];
+    const placed = new Set();
+    for (const th of planThreads) {
+      const list = [];
+      for (const taskName of th.tasks || []) {
+        const wm = workerByName.get(taskName);
+        if (wm && !placed.has(wm.name)) {
+          placed.add(wm.name);
+          list.push(wm);
+        }
+      }
+      if (list.length) {
+        groups.push({ id: th.id || th.title, title: th.title || th.id || 'Workstream', members: list });
+      }
+    }
+    const leftovers = workers.filter((m) => !placed.has(m.name));
+    if (leftovers.length) {
+      groups.push({ id: '__general__', title: groups.length ? 'Other' : '', members: leftovers });
+    }
+
+    // 4. Compute clean left-to-right coordinates with generous padding on all 4 sides.
+    const wrap = $('ov-flow-wrap');
+    const availW = Math.max((wrap?.clientWidth || 0) - 2, 320);
+    const coordW = 204;
+    const coordH = 82;
+    const workerW = 228;
+    const workerH = 62;
+    const selectedExtraH = 26;
+    const cardGap = 10;
+    const groupPadX = 10;
+    const groupPadTop = 24;
+    const groupPadBot = 10;
+    const groupGap = 12;
+    const padX = 24;
+    const padY = 20;
+
+    // Peer-to-peer arcs between workers sit cleanly on the right margin.
+    const peerPairs = [...pairTotals.values()].filter((p) => p.a !== coord.name && p.b !== coord.name && workerByName.has(p.a) && workerByName.has(p.b));
+    const peerMargin = peerPairs.length ? Math.min(96, 48 + peerPairs.length * 10) : 10;
+    const hasGroups = groups.some((g) => g.title);
+    const groupW = workerW + (hasGroups ? groupPadX * 2 : 0);
+    const gapX = Math.max(72, Math.min(132, availW - coordW - groupW - peerMargin - padX * 2));
+    const contentW = coordW + gapX + groupW + peerMargin;
+    const stageW = contentW + padX * 2;
+
+    const coordX = padX;
+    const groupX = coordX + coordW + gapX;
+    const workerX = groupX + (hasGroups ? groupPadX : 0);
+
+    let cursorY = padY;
+    const groupBoxes = [];
+    const workerPos = new Map();
+    for (const grp of groups) {
+      const gTop = cursorY;
+      if (grp.title) cursorY += groupPadTop;
+      for (let i = 0; i < grp.members.length; i++) {
+        const wm = grp.members[i];
+        const h = workerH + (ovFlow.selected === wm.name ? selectedExtraH : 0);
+        workerPos.set(wm.name, {
+          x: workerX,
+          y: cursorY,
+          w: workerW,
+          h,
+          inX: workerX,
+          inY: cursorY + h / 2,
+          outX: workerX + workerW,
+          outY: cursorY + h / 2,
+        });
+        cursorY += h + (i < grp.members.length - 1 ? cardGap : 0);
+      }
+      if (grp.title) {
+        cursorY += groupPadBot;
+        groupBoxes.push({ ...grp, x: groupX, y: gTop, w: groupW, h: cursorY - gTop });
+      }
+      cursorY += groupGap;
+    }
+    const stageH = Math.max(220, cursorY - groupGap + padY);
+    const coordActH = coordH + (ovFlow.selected === coord.name ? selectedExtraH : 0);
+    const coordY = Math.max(padY, Math.round((stageH - coordActH) / 2));
+    const coordPortX = coordX + coordW;
+    const coordPortY = coordY + coordActH / 2;
+
+    // Auto-fit into available width with generous padding (zero clipping).
+    const fitScale = Math.max(0.5, Math.min(1, (availW - 8) / stageW));
+    const fitTx = Math.max(4, Math.round((availW - stageW * fitScale) / 2));
+    ovFlow.autoFit = { scale: fitScale, tx: fitTx, ty: 0 };
+    if (!ovFlow.userTransformed) ovFlowFit();
+    if (wrap) {
+      wrap.style.height = `${Math.max(220, Math.min(460, Math.ceil(stageH * fitScale) + 14))}px`;
+    }
+
+    const maxEdgeCount = Math.max(1, ...[...pairTotals.values()].map((p) => p.total));
+    const animateCur = Boolean(current && current.seq !== ovFlow.animatedSeq);
+    ovFlow.animatedSeq = current ? current.seq : null;
+
+    // 5. Build SVG cables + frequency micro-badges + drifting signal packet.
+    let linksSvg = '';
+    let packetsSvg = '';
+    let pidSeq = 0;
+
+    const addPacket = (pathId) => {
+      packetsSvg += `<rect class="flow-packet" x="-2.2" y="-2.2" width="4.4" height="4.4" rx="1.2">` +
+        `<animateMotion class="dot-anim" dur="0.9s" begin="indefinite" fill="freeze"><mpath href="#${pathId}"/></animateMotion></rect>`;
+    };
+
+    // Left: Coordinator <-> Worker S-curves.
+    for (const wm of workers) {
+      const wp = workerPos.get(wm.name);
+      if (!wp) continue;
+      const pk = coord.name < wm.name ? `${coord.name}|${wm.name}` : `${wm.name}|${coord.name}`;
+      const pair = pairTotals.get(pk);
+      const count = pair ? pair.total : 0;
+      const fwdCur = isCurEdge(coord.name, wm.name);
+      const revCur = isCurEdge(wm.name, coord.name);
+      const activeCur = fwdCur || revCur;
+      const x1 = revCur ? wp.inX : coordPortX;
+      const y1 = revCur ? wp.inY : coordPortY;
+      const x2 = revCur ? coordPortX : wp.inX;
+      const y2 = revCur ? coordPortY : wp.inY;
+      const sw = count > 0 ? (1.1 + (2.0 * count) / maxEdgeCount).toFixed(2) : '1.10';
+      const pid = activeCur ? `ovf-act-${++pidSeq}` : '';
+      const dMain = flowSCurve(x1, y1, x2, y2, 0);
+      const dSub = flowSCurve(x1, y1, x2, y2, 2.8);
+      const mx = (coordPortX + wp.inX) / 2;
+      const my = (coordPortY + wp.inY) / 2;
+      const badge = count > 0
+        ? `<g class="ovf-freq"><rect x="${(mx - 13).toFixed(1)}" y="${(my - 8).toFixed(1)}" width="26" height="16" rx="8"/><text x="${mx.toFixed(1)}" y="${(my + 3.5).toFixed(1)}" text-anchor="middle">×${count}</text></g>`
+        : '';
+      const cls = ['ovf-link-group', 'is-backbone', count > 0 ? 'has-traffic' : '', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
+      linksSvg += `<g class="${cls}" data-from="${esc(coord.name)}" data-to="${esc(wm.name)}">` +
+        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${dMain}" style="--sw:${sw}"/>` +
+        `<path class="ovf-strand sub" d="${dSub}"/>${badge}</g>`;
+      if (pid && animateCur) addPacket(pid);
+    }
+
+    // Right: Worker <-> Worker bidirectional peer arcs (hidden in calm default unless active, hovered/selected, or All links ON).
+    peerPairs.sort((a, b) => b.total - a.total);
+    peerPairs.forEach((p, idx) => {
+      const pa = workerPos.get(p.a);
+      const pb = workerPos.get(p.b);
+      if (!pa || !pb) return;
+      const fwdCur = isCurEdge(p.a, p.b);
+      const revCur = isCurEdge(p.b, p.a);
+      const activeCur = fwdCur || revCur;
+      const yStart = revCur ? pb.outY : pa.outY;
+      const yEnd = revCur ? pa.outY : pb.outY;
+      const bulge = 32 + (idx % 4) * 14;
+      const sw = (1.1 + (2.1 * p.total) / maxEdgeCount).toFixed(2);
+      const pid = activeCur ? `ovf-peer-${++pidSeq}` : '';
+      const d1 = flowPeerCurve(pa.outX, yStart, yEnd, bulge, 0);
+      const d2 = flowPeerCurve(pa.outX, yStart, yEnd, bulge, 2.6);
+      const bx = pa.outX + bulge * 0.76;
+      const by = (yStart + yEnd) / 2;
+      const badge = `<g class="ovf-freq"><rect x="${(bx - 13).toFixed(1)}" y="${(by - 8).toFixed(1)}" width="26" height="16" rx="8"/><text x="${bx.toFixed(1)}" y="${(by + 3.5).toFixed(1)}" text-anchor="middle">×${p.total}</text></g>`;
+      const cls = ['ovf-link-group', 'is-peer', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
+      linksSvg += `<g class="${cls}" data-from="${esc(p.a)}" data-to="${esc(p.b)}">` +
+        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${d1}" style="--sw:${sw}"/>` +
+        `<path class="ovf-strand sub" d="${d2}"/>${badge}</g>`;
+      if (pid && animateCur) addPacket(pid);
+    });
+
+    // 6. Workstream hairline group frames.
+    const groupsHtml = groupBoxes.map((gb) => {
+      const gDone = gb.members.filter((m) => doneSet.has(m.name) || m.killed).length;
+      return `<div class="ovf-group" style="left:${gb.x}px;top:${gb.y}px;width:${gb.w}px;height:${gb.h}px">` +
+        `<div class="ovf-group-head"><span class="ovf-group-title">${esc(gb.title)}</span><span class="ovf-group-count">${gDone}/${gb.members.length}</span></div>` +
+        `</div>`;
+    }).join('');
+
+    // Inline quick actions when a card is locked/selected.
+    const quickActionsHtml = (m) => {
+      if (ovFlow.selected !== m.name) return '';
+      const canOpen = Boolean(m.conversation_id && m.local !== false && canOpenConversation());
+      const openBtn = canOpen
+        ? `<button type="button" class="ovf-act-btn primary" data-ovf-open="${esc(m.conversation_id)}">Open Thread</button>`
+        : '';
+      return `<div class="ovf-card-actions">${openBtn}<button type="button" class="ovf-act-btn" data-ovf-board="${esc(m.name)}">Board</button></div>`;
+    };
+
+    // 7. Coordinator & Worker cards with original AGY pixel-art bees + authentic Provider SVGs.
+    const cStatus = coord.killed ? 'killed' : (coord.status || 'waiting');
+    const cProv = classifyProvider(coord.model, coord.driver);
+    const cModel = formatModelLabel(coord.model) || 'Coordinator';
+    const cPct = totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
+    const cHot = Boolean(current && (coord.name === current.agent || curTargets.has(coord.name)));
+    const cCls = ['ovf-card', 'is-coord', cHot ? 'hot' : '', ovFlow.selected === coord.name ? 'selected' : ''].filter(Boolean).join(' ');
+
+    let cardsHtml = `<div class="${cCls}" data-member="${esc(coord.name)}" style="left:${coordX}px;top:${coordY}px;width:${coordW}px;min-height:${coordH}px">` +
+      `<div class="flow-card-body">` +
+      `${renderBeeAvatar(coord.name, cStatus, { small: true })}` +
+      `<div class="flow-card-info">` +
+      `<div class="flow-card-top"><span class="flow-name">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
+      `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(cProv.cls, 12)}</span><span class="flow-sub-text">${esc(cModel)}</span></div>` +
+      `<div class="flow-prog-row"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${cPct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW}</span></div>` +
+      `</div></div>` +
+      `${quickActionsHtml(coord)}` +
+      `<span class="flow-port out" aria-hidden="true"></span>` +
+      `</div>`;
+
+    for (const wm of workers) {
+      const wp = workerPos.get(wm.name);
+      if (!wp) continue;
+      const st = wm.killed ? 'killed' : (wm.status || 'waiting');
+      const isDone = doneSet.has(wm.name);
+      const prov = classifyProvider(wm.model, wm.driver);
+      const modelLbl = formatModelLabel(wm.model);
+      const statusText = st === 'working' && wm.activity
+        ? wm.activity
+        : (isDone ? '✓ Done' : (st === 'working' ? 'Working' : statusLabel(st)));
+      const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
+      const hasPeer = peerPairs.some((p) => p.a === wm.name || p.b === wm.name);
+      const cls = ['ovf-card', 'is-worker', st === 'working' ? 'is-working' : '', isDone ? 'is-done' : '', st === 'killed' ? 'is-killed' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
+      cardsHtml += `<div class="${cls}" data-member="${esc(wm.name)}" style="left:${wp.x}px;top:${wp.y}px;width:${wp.w}px;min-height:${workerH}px">` +
+        `<span class="flow-port in" aria-hidden="true"></span>` +
+        `<div class="flow-card-body">` +
+        `${renderBeeAvatar(wm.name, st, { small: true })}` +
+        `<div class="flow-card-info">` +
+        `<div class="flow-card-top"><span class="flow-name">@${esc(wm.name)}</span><span class="flow-count">${msgCounts.get(wm.name) || 0}</span></div>` +
+        `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(prov.cls, 12)}</span><span class="flow-sub-text">${esc(modelLbl || statusText)}</span>` +
+        `${modelLbl ? `<span class="ovf-st-pill ${isDone ? 'done' : esc(st)}">${esc(statusText)}</span>` : ''}</div>` +
+        `</div></div>` +
+        `${quickActionsHtml(wm)}` +
+        `${hasPeer ? '<span class="flow-port peer" aria-hidden="true"></span>' : ''}` +
+        `</div>`;
+    }
+
+    canvas.innerHTML = `<div class="ovf-stage" style="width:${stageW}px;height:${stageH}px">` +
+      `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true"><g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g></svg>` +
+      `${groupsHtml}${cardsHtml}` +
+      `</div>`;
+
+    canvas.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
+    ovFlowApplyFocus();
+
+    // 8. Live Handoff Ticker at bottom of card.
+    if (tickerEl) {
+      if (current) {
+        const changed = ovFlow.lastTickerSeq !== current.seq;
+        ovFlow.lastTickerSeq = current.seq;
+        const tgts = [...(current.mentions || [])].filter((x) => x !== current.agent);
+        const pills = tgts.map((t) => {
+          const mc = memberColor(t);
+          return `<span class="to-pill" style="--mc:${esc(mc)}">@${esc(t)}</span>`;
+        });
+        if (current.all) pills.push('<span class="to-pill is-all">@all</span>');
+        const stripped = tgts.length || current.all ? stripLeadingMentions(current.text) : current.text;
+        const isDoneLead = /^\s*(?:\*\*|\*|`|_)?\[done\]/i.test(stripped || '');
+        const preview = String(stripped || '')
+          .replace(/^\s*(?:\*\*|\*|`|_)?\[(done|stall)\](?:\*\*|\*|`|_)?(?:\s*[:–—-]?\s*|$)/i, '')
+          .replace(/```[\s\S]*?```/g, '[code]')
+          .replace(/[`*_#>-]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, 72);
+        tickerEl.classList.remove('hidden');
+        tickerEl.innerHTML = `<button type="button" class="ovf-ticker-btn${changed ? ' is-enter' : ''}" data-ov-seq="${current.seq}" title="Jump to #${current.seq} in Board">` +
+          `<span class="ops-mv-seq">#${current.seq}</span>` +
+          `<span class="ops-mv-from">${esc(current.agent)}</span>` +
+          (pills.length ? `<span class="ops-mv-arrow">→</span>${pills.join('')}` : '') +
+          (isDoneLead ? '<span class="msg-tag msg-tag-done">✓ Done</span>' : '') +
+          (preview ? `<span class="ovf-ticker-preview">${esc(preview)}</span>` : '') +
+          `</button>`;
+      } else {
+        tickerEl.classList.add('hidden');
+        tickerEl.innerHTML = '';
+      }
+    }
+  }
+
   function renderOverview() {
     const s = state.snap;
     if (!s) return;
     ov.model = overviewOn() && s.view?.json ? sanitizeView(s.view.json, s) : null;
     renderOverviewChrome();
+    renderOverviewFlow();
     const label = $('ov-label');
     if (!ov.model) {
       frameTeardown();
@@ -4509,6 +5012,107 @@
     renderOverview();
   });
   $('ov-open-coord').addEventListener('click', () => openConversation(coordinatorConv()));
+
+  // Unified Overview Flow controls & interactions.
+  $('ov-flow-all')?.addEventListener('click', () => {
+    ovFlow.allLinks = !ovFlow.allLinks;
+    renderOverviewFlow();
+  });
+  $('ov-flow-replay')?.addEventListener('click', () => ovFlowToggleReplay());
+  $('ov-flow-fit')?.addEventListener('click', () => ovFlowFit());
+  const ovFlowCanvas = $('ov-flow-canvas');
+  if (ovFlowCanvas) {
+    ovFlowCanvas.addEventListener('mouseover', (e) => {
+      const card = e.target.closest('.ovf-card[data-member]');
+      const name = card?.dataset.member || null;
+      if (name !== ovFlow.hovered) {
+        ovFlow.hovered = name;
+        ovFlowApplyFocus();
+      }
+    });
+    ovFlowCanvas.addEventListener('mouseleave', () => {
+      if (ovFlow.hovered !== null) {
+        ovFlow.hovered = null;
+        ovFlowApplyFocus();
+      }
+    });
+    ovFlowCanvas.addEventListener('click', (e) => {
+      if (ovFlow.moved) return;
+      const openBtn = e.target.closest('[data-ovf-open]');
+      if (openBtn) {
+        e.stopPropagation();
+        openConversation(openBtn.dataset.ovfOpen);
+        return;
+      }
+      const boardBtn = e.target.closest('[data-ovf-board]');
+      if (boardBtn) {
+        e.stopPropagation();
+        const target = boardBtn.dataset.ovfBoard;
+        if (target && $('f-agent')) {
+          $('f-agent').value = target;
+          syncCustomSelect('f-agent');
+        }
+        selectTab('feed', false, true);
+        if (state.snap) renderFeed();
+        return;
+      }
+      const card = e.target.closest('.ovf-card[data-member]');
+      if (card) {
+        const name = card.dataset.member;
+        ovFlow.selected = ovFlow.selected === name ? null : name;
+        renderOverviewFlow();
+      } else if (ovFlow.selected) {
+        ovFlow.selected = null;
+        renderOverviewFlow();
+      }
+    });
+  }
+  const ovFlowWrap = $('ov-flow-wrap');
+  if (ovFlowWrap) {
+    ovFlowWrap.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const prev = ovFlow.scale;
+      const next = Math.max(0.45, Math.min(2.2, prev * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
+      if (next === prev) return;
+      ovFlow.userTransformed = true;
+      const rect = ovFlowWrap.getBoundingClientRect();
+      const ox = e.clientX - rect.left;
+      const oy = e.clientY - rect.top;
+      ovFlow.tx = ox - ((ox - ovFlow.tx) * next) / prev;
+      ovFlow.ty = oy - ((oy - ovFlow.ty) * next) / prev;
+      ovFlow.scale = next;
+      ovFlowApplyViewport();
+    }, { passive: false });
+    ovFlowWrap.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button, .ovf-card')) return;
+      ovFlow.dragging = true;
+      ovFlow.moved = false;
+      ovFlow.startX = e.clientX;
+      ovFlow.startY = e.clientY;
+      ovFlow.origTx = ovFlow.tx;
+      ovFlow.origTy = ovFlow.ty;
+      ovFlowWrap.classList.add('panning');
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!ovFlow.dragging) return;
+      const dx = e.clientX - ovFlow.startX;
+      const dy = e.clientY - ovFlow.startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) ovFlow.moved = true;
+      if (ovFlow.moved) {
+        ovFlow.userTransformed = true;
+        ovFlow.tx = ovFlow.origTx + dx;
+        ovFlow.ty = ovFlow.origTy + dy;
+        ovFlowApplyViewport();
+      }
+    });
+    window.addEventListener('pointerup', () => {
+      if (!ovFlow.dragging) return;
+      ovFlow.dragging = false;
+      ovFlowWrap.classList.remove('panning');
+      setTimeout(() => { ovFlow.moved = false; }, 0);
+    });
+  }
 
   // ---------- events ----------
   const TABS = ['overview', 'feed', 'team', 'raw'];
@@ -4972,6 +5576,7 @@
     resizeRaf = requestAnimationFrame(() => {
       if (isHidden() || !state.snap) return;
       if (state.tab === 'team') renderGraph();
+      if (state.tab === 'overview') renderOverviewFlow();
       if (state.tab === 'feed') {
         measureClamps();
         keepPinned();
