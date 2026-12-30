@@ -1089,7 +1089,9 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
   margin-right: auto;
 }
 .feed .msg.chat-msg.is-coordinator .msg-bubble {
-  max-width: 88%;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
   border-radius: 10px 4px 10px 10px;
   text-align: left;
 }
