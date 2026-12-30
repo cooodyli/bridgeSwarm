@@ -104,6 +104,13 @@
     if(!beeImgs.has(n)) beeImgs.set(n, beeCanvas(n, 'landed', 0).toDataURL());
     return beeImgs.get(n);
   }
+  // State/frame-aware pixel bee data URLs (working frame 0/1, parked/asleep, landed).
+  const beeFrameImgs = new Map();
+  function beeFrameImg(n, st, frame){
+    const k = `${n}\0${st||''}\0${frame||0}`;
+    if(!beeFrameImgs.has(k)) beeFrameImgs.set(k, beeCanvas(n, st, frame || 0).toDataURL());
+    return beeFrameImgs.get(k);
+  }
 
   // Nudge each bee onto the device pixel grid so the sprites stay crisp. Reads
   // all positions first (without the previous nudge), then writes.
@@ -1430,6 +1437,11 @@
     },
     // The member's still bee as an image URL, for the mention graph's nodes.
     beeSrc(name) { return beeImg(name === (window.SwarmHive.leadName || 'coordinator') ? 'coordinator' : String(name || '?')); },
+    // State/frame-aware pixel bee data URL (st: 'working'|'parked'|'landed', frame: 0|1).
+    beeFrameSrc(name, st, frame) {
+      const n = name === (window.SwarmHive.leadName || 'coordinator') ? 'coordinator' : String(name || '?');
+      return beeFrameImg(n, st, frame);
+    },
     // Draw the hive map into `el`; `opts.seq` steps back to that board post (null: live).
     map(snap, el, opts) { hiveMap(snap, el, opts); },
     // Render the swarm into `el` as `opts.view` ('overview' | 'cards').

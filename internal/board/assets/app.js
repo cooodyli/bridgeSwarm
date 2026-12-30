@@ -326,34 +326,39 @@
 
   function memberColor(name) {
     const m = memberOf(name);
-    if (m?.role === 'coordinator' || name === 'coordinator') return '#d99b1e';
-    return window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(name) : '#6366f1';
+    const key = (m?.role === 'coordinator' || name === 'coordinator') ? 'coordinator' : String(name || '?');
+    return window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(key) : '#6366f1';
   }
 
   function renderBeeAvatar(name, status, { small = false } = {}) {
     const m = memberOf(name);
     const isCoord = m?.role === 'coordinator' || name === 'coordinator';
+    const beeKey = isCoord ? 'coordinator' : String(name || '?');
     const color = memberColor(name);
     const st = m?.killed ? 'killed' : (status || m?.status || 'waiting');
     const isWorking = st === 'working';
     const isKilled = st === 'killed';
-    const crown = isCoord
-      ? '<path class="bee-crown" d="M10.5 7.6 11.4 4.6 14 6.5 16.6 4.6 17.5 7.6z" fill="#e5a922" stroke="#9a6700" stroke-width="0.6" stroke-linejoin="round"/>'
-      : '';
-    const eyes = isWorking
-      ? '<circle cx="11.8" cy="14.5" r="1.05" fill="#18181b"/><circle cx="16.2" cy="14.5" r="1.05" fill="#18181b"/>'
-      : '<path d="M10.6 14.7q1.2 1.1 2.4 0M15 14.7q1.2 1.1 2.4 0" fill="none" stroke="#18181b" stroke-width="1.15" stroke-linecap="round"/>';
-    const svg = `<svg class="bee-svg" viewBox="0 0 28 28" width="${small ? 20 : 22}" height="${small ? 20 : 22}" aria-hidden="true">` +
-      `<g class="bee-wing left"><ellipse cx="10.2" cy="10.2" rx="4.2" ry="2.6" transform="rotate(-24 10.2 10.2)" fill="rgba(255,255,255,0.78)" stroke="rgba(15,23,42,0.22)" stroke-width="0.7"/></g>` +
-      `<g class="bee-wing right"><ellipse cx="17.8" cy="10.2" rx="4.2" ry="2.6" transform="rotate(24 17.8 10.2)" fill="rgba(255,255,255,0.78)" stroke="rgba(15,23,42,0.22)" stroke-width="0.7"/></g>` +
-      `${crown}` +
-      `<ellipse cx="14" cy="16.2" rx="6.6" ry="5.5" fill="var(--av)" stroke="rgba(15,23,42,0.28)" stroke-width="0.8"/>` +
-      `<path d="M8.4 17.4h11.2M9.8 19.8h8.4" stroke="rgba(15,23,42,0.34)" stroke-width="1.45" stroke-linecap="round"/>` +
-      `${eyes}` +
-      `</svg>`;
+    const spriteState = isWorking ? 'working' : (isKilled ? 'landed' : 'parked');
+    const w = small ? 20 : 22;
+    const h = small ? 16 : 18;
+    let spriteHtml = '';
+    if (window.SwarmHive?.beeFrameSrc) {
+      const f0 = window.SwarmHive.beeFrameSrc(beeKey, spriteState, 0);
+      if (isWorking) {
+        const f1 = window.SwarmHive.beeFrameSrc(beeKey, 'working', 1);
+        spriteHtml = `<span class="pixel-bee-stack">` +
+          `<img class="pixel-bee f0" src="${f0}" alt="" width="${w}" height="${h}">` +
+          `<img class="pixel-bee f1" src="${f1}" alt="" width="${w}" height="${h}">` +
+          `</span>`;
+      } else {
+        spriteHtml = `<img class="pixel-bee" src="${f0}" alt="" width="${w}" height="${h}">`;
+      }
+    } else {
+      spriteHtml = esc((name || '?').charAt(0).toUpperCase());
+    }
     const dot = st ? `<span class="chat-av-dot ${esc(st)}" title="${esc(statusLabel(st))}"></span>` : '';
-    const cls = ['chat-av', 'bee-av', small ? 'sm' : '', isWorking ? 'is-working' : '', isKilled ? 'is-killed' : ''].filter(Boolean).join(' ');
-    return `<span class="${cls}" style="--av:${esc(color)}" aria-hidden="true">${svg}${dot}</span>`;
+    const cls = ['chat-av', 'bee-av', isCoord ? 'is-coord' : '', small ? 'sm' : '', isWorking ? 'is-working' : '', isKilled ? 'is-killed' : ''].filter(Boolean).join(' ');
+    return `<span class="${cls}" style="--av:${esc(color)}" aria-hidden="true">${spriteHtml}${dot}</span>`;
   }
 
   function highlightMentions(html) {

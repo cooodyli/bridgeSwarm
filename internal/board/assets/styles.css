@@ -1049,15 +1049,14 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
 /* ---- Calm, Airy Slack / Linear / Feishu Group Chat ---- */
 .feed .msg.chat-msg {
   display: grid;
-  grid-template-columns: 32px minmax(0, 1fr);
-  column-gap: 12px;
+  grid-template-columns: 34px minmax(0, 1fr);
+  column-gap: 11px;
   row-gap: 0;
-  margin: 4px -12px 0;
-  padding: 11px 12px;
-  border-radius: 10px;
+  margin: 14px 0 0;
+  padding: 0;
+  border-radius: 0;
   border: none;
   background: transparent;
-  transition: background-color 140ms ease;
 }
 .feed > .msg.chat-msg:first-child,
 .feed .divider + .msg.chat-msg,
@@ -1065,21 +1064,23 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
   margin-top: 0;
 }
 .feed .msg.chat-msg.is-coordinator {
-  background: color-mix(in srgb, var(--sw-primary) 2.6%, transparent);
+  background: transparent;
 }
-.feed .msg.chat-msg.unread-by-me {
-  background: color-mix(in srgb, var(--sw-primary) 5%, transparent);
+.feed .msg.chat-msg.unread-by-me .msg-bubble {
+  border-color: color-mix(in srgb, var(--sw-primary) 34%, var(--sw-card-border));
 }
 .feed .msg.chat-msg.msg-grouped {
-  margin-top: -2px;
-  padding-top: 3px;
-  padding-bottom: 5px;
+  margin-top: 8px;
+  padding: 0;
 }
 .feed .msg.chat-msg:hover {
-  background: var(--sw-hover);
+  background: transparent;
+}
+.feed .msg.chat-msg:hover .msg-bubble {
+  border-color: color-mix(in srgb, var(--sw-fg) 18%, var(--sw-card-border));
 }
 .feed .msg.chat-msg.is-coordinator:hover {
-  background: color-mix(in srgb, var(--sw-primary) 5%, var(--sw-hover));
+  background: transparent;
 }
 
 .chat-av-col {
@@ -1203,13 +1204,26 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
   color: var(--sw-fg);
 }
 
-/* Flat airy message body (zero heavy boxed borders around every message) */
+/* Crisp, calm matte chat bubbles (Feishu / modern workspace chat feel) */
 .msg-bubble {
   position: relative;
-  background: transparent;
-  border: none;
-  padding: 1px 0 0;
+  background: var(--sw-card);
+  border: 1px solid var(--sw-card-border);
+  border-radius: 4px 10px 10px 10px;
+  padding: 9px 13px;
   min-width: 0;
+  transition: border-color 140ms ease;
+}
+.feed .msg.chat-msg.msg-grouped .msg-bubble {
+  border-radius: 8px 10px 10px 10px;
+}
+.msg-bubble.is-coordinator {
+  background: color-mix(in srgb, var(--sw-primary) 3.8%, var(--sw-card));
+  border-color: color-mix(in srgb, var(--sw-primary) 18%, var(--sw-card-border));
+}
+:root[data-theme="dark"] .msg-bubble.is-coordinator {
+  background: color-mix(in srgb, var(--sw-primary) 6.5%, var(--sw-card));
+  border-color: color-mix(in srgb, var(--sw-primary) 24%, var(--sw-card-border));
 }
 .feed .msg.chat-msg .msg-body {
   font-size: 13.5px;
@@ -2198,32 +2212,59 @@ mark.search-hl {
 .flow-stage.has-focus .flow-ribbon-group.dimmed { opacity: 0.14; }
 .flow-stage.has-focus .flow-card.dimmed { opacity: 0.36; }
 
-/* ---- Color-Coded Bee Avatars ---- */
+/* ---- Original AGY Pixel-Art Bee Avatars ---- */
 .chat-av.bee-av {
-  background: color-mix(in srgb, var(--av, #6366f1) 13%, var(--sw-card));
-  border: 1px solid color-mix(in srgb, var(--av, #6366f1) 26%, var(--sw-border));
+  width: 32px;
+  height: 30px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--av, #6366f1) 16%, var(--sw-card));
+  border: 1px solid color-mix(in srgb, var(--av, #6366f1) 28%, var(--sw-border));
+}
+.chat-av.bee-av.sm {
+  width: 30px;
+  height: 28px;
+  border-radius: 8px;
+}
+.chat-av.bee-av.is-coord {
+  background: color-mix(in srgb, var(--av, #e2a829) 18%, var(--sw-card));
+  border-color: color-mix(in srgb, var(--av, #e2a829) 34%, var(--sw-border));
+}
+:root[data-theme="dark"] .chat-av.bee-av {
+  background: color-mix(in srgb, var(--av, #6366f1) 20%, var(--sw-card));
+  border-color: color-mix(in srgb, var(--av, #6366f1) 34%, var(--sw-border));
 }
 .chat-av.bee-av.is-killed {
   filter: grayscale(0.85);
-  opacity: 0.6;
+  opacity: 0.58;
 }
-.bee-svg { display: block; overflow: visible; }
-@keyframes bee-flap-l {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(-16deg); }
+.pixel-bee {
+  display: block;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
 }
-@keyframes bee-flap-r {
-  0%, 100% { transform: rotate(0deg); }
-  50% { transform: rotate(16deg); }
+.pixel-bee-stack {
+  position: relative;
+  display: grid;
+  place-items: center;
 }
-.chat-av.bee-av.is-working .bee-wing.left {
-  transform-origin: 12px 12px;
-  animation: bee-flap-l 0.42s ease-in-out infinite;
+.pixel-bee-stack .pixel-bee {
+  grid-area: 1 / 1;
 }
-.chat-av.bee-av.is-working .bee-wing.right {
-  transform-origin: 16px 12px;
-  animation: bee-flap-r 0.42s ease-in-out infinite;
+@keyframes pixel-bee-f0 {
+  0%, 49.9% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+@keyframes pixel-bee-f1 {
+  0%, 49.9% { opacity: 0; }
+  50%, 100% { opacity: 1; }
+}
+.chat-av.bee-av.is-working .pixel-bee.f0 {
+  animation: pixel-bee-f0 0.34s steps(1) infinite;
+}
+.chat-av.bee-av.is-working .pixel-bee.f1 {
+  animation: pixel-bee-f1 0.34s steps(1) infinite;
 }
 @media (prefers-reduced-motion: reduce) {
-  .chat-av.bee-av.is-working .bee-wing { animation: none; }
+  .chat-av.bee-av.is-working .pixel-bee.f0 { animation: none; opacity: 1; }
+  .chat-av.bee-av.is-working .pixel-bee.f1 { animation: none; opacity: 0; }
 }
