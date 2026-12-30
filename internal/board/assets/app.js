@@ -315,12 +315,13 @@
     return { cls: 'cli', provider: '' };
   }
 
-  function renderModelPendant(model, driver) {
+  function renderModelPendant(model, driver, { omitIcon = false } = {}) {
     const label = formatModelLabel(model);
     if (!label) return '';
     const info = classifyProvider(model, driver);
     const title = [info.provider, model].filter(Boolean).join(' · ');
-    return `<span class="model-pendant" title="${esc(title)}" data-provider="${info.cls}">${providerIconSvg(info.cls, 13)}<span class="mp-label">${esc(label)}</span></span>`;
+    const icon = omitIcon ? '' : providerIconSvg(info.cls, 13);
+    return `<span class="model-pendant" title="${esc(title)}" data-provider="${info.cls}">${icon}<span class="mp-label">${esc(label)}</span></span>`;
   }
   window.SwarmUI = { renderModelPendant, providerIconSvg };
 
@@ -1477,8 +1478,8 @@
     ].filter(Boolean).join(' ');
     const avatarCol = grouped
       ? '<div class="chat-av-col" aria-hidden="true"></div>'
-      : `<div class="chat-av-col">${renderBeeAvatar(m.agent, status)}</div>`;
-    const pendant = mem ? renderModelPendant(mem.model, mem.driver) : '';
+      : `<div class="chat-av-col">${renderBeeAvatar(m.agent, status, { showProvider: true })}</div>`;
+    const pendant = mem ? renderModelPendant(mem.model, mem.driver, { omitIcon: true }) : '';
     // Only show subtle Lead/Monitor/Narrator tag; omit redundant "worker" badge.
     const roleTag = isCoord
       ? '<span class="chat-role-tag is-lead">Lead</span>'
@@ -1819,7 +1820,7 @@
       const isWorking = status === 'working';
       const isDone = !isRoot && doneSet.has(m.name);
       const mc = memberColor(m.name);
-      const pendant = renderModelPendant(m.model, m.driver);
+      const pendant = renderModelPendant(m.model, m.driver, { omitIcon: true });
       const roleTag = isRoot
         ? '<span class="chat-role-tag is-lead">Lead</span>'
         : (m.role === 'monitor' || m.role === 'narrator'
