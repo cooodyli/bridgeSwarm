@@ -1265,9 +1265,9 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
   height: 20px;
   padding: 0 7px;
   border-radius: 5px;
-  border: 1px solid rgba(79, 70, 229, 0.16);
-  background: rgba(79, 70, 229, 0.075);
-  color: #3730a3;
+  border: 1px solid color-mix(in srgb, var(--mc, #4f46e5) 26%, transparent);
+  background: color-mix(in srgb, var(--mc, #4f46e5) 11%, transparent);
+  color: color-mix(in srgb, var(--mc, #4f46e5) 72%, var(--sw-fg));
   font: inherit;
   font-size: 11.5px;
   font-weight: 500;
@@ -1277,8 +1277,8 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 .to-pill:hover {
-  background: rgba(79, 70, 229, 0.13);
-  border-color: rgba(79, 70, 229, 0.26);
+  background: color-mix(in srgb, var(--mc, #4f46e5) 18%, transparent);
+  border-color: color-mix(in srgb, var(--mc, #4f46e5) 36%, transparent);
 }
 .to-pill.is-all {
   cursor: default;
@@ -1290,14 +1290,14 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
   background: color-mix(in srgb, var(--sw-fg) 5.5%, transparent);
   border-color: color-mix(in srgb, var(--sw-fg) 12%, transparent);
 }
-:root[data-theme="dark"] .to-pill {
-  border-color: rgba(129, 140, 248, 0.24);
-  background: rgba(129, 140, 248, 0.13);
-  color: #c7d2fe;
+:root[data-theme="dark"] .to-pill:not(.is-all) {
+  border-color: color-mix(in srgb, var(--mc, #818cf8) 30%, transparent);
+  background: color-mix(in srgb, var(--mc, #818cf8) 14%, transparent);
+  color: color-mix(in srgb, var(--mc, #818cf8) 78%, #ffffff);
 }
-:root[data-theme="dark"] .to-pill:hover {
-  background: rgba(129, 140, 248, 0.2);
-  border-color: rgba(129, 140, 248, 0.34);
+:root[data-theme="dark"] .to-pill:not(.is-all):hover {
+  background: color-mix(in srgb, var(--mc, #818cf8) 22%, transparent);
+  border-color: color-mix(in srgb, var(--mc, #818cf8) 40%, transparent);
 }
 :root[data-theme="dark"] .to-pill.is-all {
   border-color: color-mix(in srgb, var(--sw-fg) 14%, transparent);
@@ -1308,9 +1308,9 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
 /* ---- Interactive Mentions, Status Tags, Search & Markdown ---- */
 .mention-pill {
   appearance: none;
-  border: none;
-  background: rgba(79, 70, 229, 0.075);
-  color: #3730a3;
+  border: 1px solid color-mix(in srgb, var(--mc, #4f46e5) 26%, transparent);
+  background: color-mix(in srgb, var(--mc, #4f46e5) 11%, transparent);
+  color: color-mix(in srgb, var(--mc, #4f46e5) 72%, var(--sw-fg));
   border-radius: 4px;
   padding: 0 5px;
   font: inherit;
@@ -1318,15 +1318,18 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
   font-weight: 500;
   cursor: pointer;
   line-height: 1.45;
-  transition: background-color 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
-.mention-pill:hover { background: rgba(79, 70, 229, 0.14); }
+.mention-pill:hover {
+  background: color-mix(in srgb, var(--mc, #4f46e5) 18%, transparent);
+}
 :root[data-theme="dark"] .mention-pill {
-  background: rgba(129, 140, 248, 0.13);
-  color: #c7d2fe;
+  border-color: color-mix(in srgb, var(--mc, #818cf8) 30%, transparent);
+  background: color-mix(in srgb, var(--mc, #818cf8) 14%, transparent);
+  color: color-mix(in srgb, var(--mc, #818cf8) 78%, #ffffff);
 }
 :root[data-theme="dark"] .mention-pill:hover {
-  background: rgba(129, 140, 248, 0.21);
+  background: color-mix(in srgb, var(--mc, #818cf8) 22%, transparent);
 }
 .msg-tag {
   display: inline-flex;
@@ -2194,3 +2197,33 @@ mark.search-hl {
 /* Focus / hover highlight & dim in Flow graph */
 .flow-stage.has-focus .flow-ribbon-group.dimmed { opacity: 0.14; }
 .flow-stage.has-focus .flow-card.dimmed { opacity: 0.36; }
+
+/* ---- Color-Coded Bee Avatars ---- */
+.chat-av.bee-av {
+  background: color-mix(in srgb, var(--av, #6366f1) 13%, var(--sw-card));
+  border: 1px solid color-mix(in srgb, var(--av, #6366f1) 26%, var(--sw-border));
+}
+.chat-av.bee-av.is-killed {
+  filter: grayscale(0.85);
+  opacity: 0.6;
+}
+.bee-svg { display: block; overflow: visible; }
+@keyframes bee-flap-l {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(-16deg); }
+}
+@keyframes bee-flap-r {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(16deg); }
+}
+.chat-av.bee-av.is-working .bee-wing.left {
+  transform-origin: 12px 12px;
+  animation: bee-flap-l 0.42s ease-in-out infinite;
+}
+.chat-av.bee-av.is-working .bee-wing.right {
+  transform-origin: 16px 12px;
+  animation: bee-flap-r 0.42s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-av.bee-av.is-working .bee-wing { animation: none; }
+}

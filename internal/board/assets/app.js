@@ -324,6 +324,38 @@
   }
   window.SwarmUI = { renderModelPendant, providerIconSvg };
 
+  function memberColor(name) {
+    const m = memberOf(name);
+    if (m?.role === 'coordinator' || name === 'coordinator') return '#d99b1e';
+    return window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(name) : '#6366f1';
+  }
+
+  function renderBeeAvatar(name, status, { small = false } = {}) {
+    const m = memberOf(name);
+    const isCoord = m?.role === 'coordinator' || name === 'coordinator';
+    const color = memberColor(name);
+    const st = m?.killed ? 'killed' : (status || m?.status || 'waiting');
+    const isWorking = st === 'working';
+    const isKilled = st === 'killed';
+    const crown = isCoord
+      ? '<path class="bee-crown" d="M10.5 7.6 11.4 4.6 14 6.5 16.6 4.6 17.5 7.6z" fill="#e5a922" stroke="#9a6700" stroke-width="0.6" stroke-linejoin="round"/>'
+      : '';
+    const eyes = isWorking
+      ? '<circle cx="11.8" cy="14.5" r="1.05" fill="#18181b"/><circle cx="16.2" cy="14.5" r="1.05" fill="#18181b"/>'
+      : '<path d="M10.6 14.7q1.2 1.1 2.4 0M15 14.7q1.2 1.1 2.4 0" fill="none" stroke="#18181b" stroke-width="1.15" stroke-linecap="round"/>';
+    const svg = `<svg class="bee-svg" viewBox="0 0 28 28" width="${small ? 20 : 22}" height="${small ? 20 : 22}" aria-hidden="true">` +
+      `<g class="bee-wing left"><ellipse cx="10.2" cy="10.2" rx="4.2" ry="2.6" transform="rotate(-24 10.2 10.2)" fill="rgba(255,255,255,0.78)" stroke="rgba(15,23,42,0.22)" stroke-width="0.7"/></g>` +
+      `<g class="bee-wing right"><ellipse cx="17.8" cy="10.2" rx="4.2" ry="2.6" transform="rotate(24 17.8 10.2)" fill="rgba(255,255,255,0.78)" stroke="rgba(15,23,42,0.22)" stroke-width="0.7"/></g>` +
+      `${crown}` +
+      `<ellipse cx="14" cy="16.2" rx="6.6" ry="5.5" fill="var(--av)" stroke="rgba(15,23,42,0.28)" stroke-width="0.8"/>` +
+      `<path d="M8.4 17.4h11.2M9.8 19.8h8.4" stroke="rgba(15,23,42,0.34)" stroke-width="1.45" stroke-linecap="round"/>` +
+      `${eyes}` +
+      `</svg>`;
+    const dot = st ? `<span class="chat-av-dot ${esc(st)}" title="${esc(statusLabel(st))}"></span>` : '';
+    const cls = ['chat-av', 'bee-av', small ? 'sm' : '', isWorking ? 'is-working' : '', isKilled ? 'is-killed' : ''].filter(Boolean).join(' ');
+    return `<span class="${cls}" style="--av:${esc(color)}" aria-hidden="true">${svg}${dot}</span>`;
+  }
+
   function highlightMentions(html) {
     html = highlightChannelMentions(html);
     return html.replace(MENTION_RE, (all, pre, name) => {
@@ -331,12 +363,14 @@
       if (lower === 'all') return `${pre}<span class="mention all" title="Broadcast to all members">@${name}</span>`;
       const m = memberByLower(lower);
       if (m) {
-        return `${pre}<button type="button" class="mention mention-pill" data-mention-filter="${esc(m.name)}" title="Filter by ${esc(m.name)} (${esc(statusLabel(m.status))})">@${name}</button>`;
+        const mc = memberColor(m.name);
+        return `${pre}<button type="button" class="mention mention-pill" style="--mc:${esc(mc)}" data-mention-filter="${esc(m.name)}" title="Filter by ${esc(m.name)} (${esc(statusLabel(m.status))})">@${name}</button>`;
       }
       const group = state.memberLowerGroups.get(lower);
       if (group?.length) {
+        const mc = memberColor(group[0].name);
         const tip = group.map((mem) => mem.name).join(', ');
-        return `${pre}<button type="button" class="mention mention-pill" data-mention-filter="${esc(group[0].name)}" title="${esc(tip)}">@${name}</button>`;
+        return `${pre}<button type="button" class="mention mention-pill" style="--mc:${esc(mc)}" data-mention-filter="${esc(group[0].name)}" title="${esc(tip)}">@${name}</button>`;
       }
       return all;
     });
@@ -1362,14 +1396,9 @@
       isCoord ? 'is-coordinator' : '',
       grouped ? 'msg-grouped' : '',
     ].filter(Boolean).join(' ');
-    const color = window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(m.agent) : '#8a8f98';
-    const initial = esc((m.agent || '?').charAt(0).toUpperCase());
-    const statusDot = status
-      ? `<span class="chat-av-dot ${esc(status)}" title="${esc(statusLabel(status))}"></span>`
-      : '';
     const avatarCol = grouped
       ? '<div class="chat-av-col" aria-hidden="true"></div>'
-      : `<div class="chat-av-col"><span class="chat-av" style="--av:${esc(color)}" aria-hidden="true">${initial}${statusDot}</span></div>`;
+      : `<div class="chat-av-col">${renderBeeAvatar(m.agent, status)}</div>`;
     const pendant = mem ? renderModelPendant(mem.model, mem.driver) : '';
     // Only show subtle Lead/Monitor/Narrator tag; omit redundant "worker" badge.
     const roleTag = isCoord
@@ -1390,10 +1419,11 @@
               <time class="ts" datetime="${dt}" title="${tsTitle}">${esc(fmtClock(t))}</time>
             </span>
           </header>`;
-    // Dedicated, unmistakable @recipient addressing pills at the start of the message.
+    // Dedicated, unmistakable member-color-matched @recipient addressing pills.
     const toPills = [];
     for (const target of targets) {
-      toPills.push(`<button type="button" class="to-pill" data-mention-filter="${esc(target)}" title="Addressed to ${esc(target)} · click to filter">@${esc(target)}</button>`);
+      const mc = memberColor(target);
+      toPills.push(`<button type="button" class="to-pill" style="--mc:${esc(mc)}" data-mention-filter="${esc(target)}" title="Addressed to ${esc(target)} · click to filter">@${esc(target)}</button>`);
     }
     if (m.all) {
       toPills.push('<span class="to-pill is-all" title="Broadcast to all members">@all</span>');
@@ -1700,7 +1730,7 @@
         : '';
       return `<div class="tm-card ${selected ? 'selected' : ''} ${m.killed ? 'killed' : ''}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
         <div class="tm-main">
-          <span class="chat-av sm" style="--av:${esc(color)}" aria-hidden="true">${initial}<span class="chat-av-dot ${esc(status)}"></span></span>
+          ${renderBeeAvatar(m.name, status, { small: true })}
           <div class="tm-info">
             <div class="tm-top">
               <span class="tm-name">${esc(m.name)}</span>
