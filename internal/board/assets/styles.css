@@ -3422,3 +3422,8 @@ mark.search-hl {
   max-height: 280px;
   overflow-y: auto;
 }
+
+/* Remove redundant "The team" section from Overview (covered by 360° Topology + Members tab) */
+#tab-overview .o2-team {
+  display: none;
+}
