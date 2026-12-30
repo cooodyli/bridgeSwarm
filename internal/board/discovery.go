@@ -376,6 +376,7 @@ type MemberSnapshot struct {
 	ConversationID     string       `json:"conversation_id"`
 	T3ThreadID         string       `json:"t3_thread_id,omitempty"`
 	Model              string       `json:"model"`
+	Driver             string       `json:"driver,omitempty"`
 	Role               string       `json:"role"`
 	WakeMode           string       `json:"wake_mode"`
 	Status             string       `json:"status"`
@@ -726,6 +727,7 @@ func (s *Server) buildSnapshot(ctx context.Context, loc SwarmLocation, convID, v
 			ConversationID:     convForUI,
 			T3ThreadID:         m.T3ThreadID,
 			Model:              model,
+			Driver:             m.Driver,
 			Role:               role,
 			WakeMode:           m.WakeMode,
 			Status:             status,

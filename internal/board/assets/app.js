@@ -79,6 +79,9 @@
     // published) the pane falls back to the Board until the user picks a tab.
     tab: 'feed',
     tabChosen: false,
+    autoPlayedSwarm: null,
+    selectedMember: null,
+    hoveredMember: null,
     newEdgeKeys: new Set(),
     lastOk: 0,
     expanded: new Set(),
@@ -99,7 +102,8 @@
   const params = new URLSearchParams(rawSearch);
   const isRemoteHost = () =>
     window.__ANTIGRAVITY_SIDECAR_CONFIG__?.remoteHost === true;
-  const initialTab = params.get('tab');
+  const normalizeTab = (t) => (t === 'members' || t === 'graph' ? 'team' : t);
+  const initialTab = normalizeTab(params.get('tab'));
   const urlTabChosen = !!(initialTab && document.querySelector(`.tab[data-tab="${CSS.escape(initialTab)}"]`));
   const currentConv = () => window.sidecar?.conversationId || params.get('conversationId') || '';
 
@@ -247,19 +251,69 @@
       return `${pre}<span class="mention channel${c.archived ? ' archived' : ''}" title="${esc(tip)}">@#${name}</span>`;
     });
   }
+  // Provider & Model Pendant (used in both Board chat headers and Team member cards).
+  const PROVIDER_ICONS = {
+    codex: '<svg class="mp-svg" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 1.2 13.7 4.5v6.9L8 14.8 2.3 11.4V4.5L8 1.2zm0 1.8L3.8 5.4v5.1L8 13l4.2-2.5V5.4L8 3zm0 2.1a2.9 2.9 0 1 1 0 5.8 2.9 2.9 0 0 1 0-5.8z"/></svg>',
+    agy: '<svg class="mp-svg" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 1.2c.5 3.6 3.2 6.3 6.8 6.8-3.6.5-6.3 3.2-6.8 6.8-.5-3.6-3.2-6.3-6.8-6.8C4.8 7.5 7.5 4.8 8 1.2z"/></svg>',
+    claude: '<svg class="mp-svg" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 1.2a.8.8 0 0 1 .8.8v3.6l2.55-2.55a.8.8 0 1 1 1.13 1.13L9.93 6.73l3.6.01a.8.8 0 1 1 0 1.6l-3.6-.01 2.55 2.55a.8.8 0 1 1-1.13 1.13L8.8 9.46V13.8a.8.8 0 1 1-1.6 0V9.46l-2.55 2.55a.8.8 0 1 1-1.13-1.13l2.55-2.55-3.6.01a.8.8 0 1 1 0-1.6l3.6-.01L3.52 4.18a.8.8 0 1 1 1.13-1.13L7.2 5.6V2a.8.8 0 0 1 .8-.8z"/></svg>',
+    cli: '<svg class="mp-svg" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M2.8 4.5 6.4 8l-3.6 3.5M8.2 11.5h5"/></svg>',
+  };
+
+  function shortModelName(model) {
+    const m = String(model || '').trim();
+    if (!m) return '';
+    return m
+      .replace(/^models\//i, '')
+      .replace(/^anthropic\//i, '')
+      .replace(/^openai\//i, '')
+      .replace(/^google\//i, '')
+      .replace(/^claude-/i, '')
+      .replace(/^gemini-/i, 'gemini-')
+      .replace(/-preview$/i, '')
+      .slice(0, 24);
+  }
+
+  function classifyProvider(model, driver) {
+    const raw = `${model || ''} ${driver || ''}`.toLowerCase();
+    if (/(?:codex|openai|\bgpt[\w.-]*|\bo[134](?:-[\w.-]+)?)/.test(raw)) {
+      const m = shortModelName(model);
+      return { cls: 'codex', provider: 'Codex', label: m ? `Codex · ${m}` : 'Codex' };
+    }
+    if (/(?:antigravity|\bagy\b|gemini)/.test(raw)) {
+      const m = shortModelName(model);
+      return { cls: 'agy', provider: 'AGY', label: m ? `AGY · ${m}` : 'AGY' };
+    }
+    if (/(?:claude|anthropic|sonnet|opus|haiku)/.test(raw)) {
+      const m = shortModelName(model);
+      return { cls: 'claude', provider: 'Claude', label: m ? `Claude · ${m}` : 'Claude' };
+    }
+    const m = shortModelName(model);
+    const drv = String(driver || '').trim().toUpperCase();
+    const label = m ? (drv && drv !== 'T3' ? `${drv} · ${m}` : m) : (drv || 'CLI');
+    return { cls: 'cli', provider: drv || 'CLI', label };
+  }
+
+  function renderModelPendant(model, driver) {
+    if (!model && !driver) return '';
+    const info = classifyProvider(model, driver);
+    const title = [info.provider, model, driver ? `driver: ${driver}` : ''].filter(Boolean).join(' · ');
+    return `<span class="model-pendant mp-${info.cls}" title="${esc(title)}" data-provider="${info.cls}">${PROVIDER_ICONS[info.cls]}<span class="mp-label">${esc(info.label)}</span></span>`;
+  }
+  window.SwarmUI = { renderModelPendant };
+
   function highlightMentions(html) {
     html = highlightChannelMentions(html);
     return html.replace(MENTION_RE, (all, pre, name) => {
       const lower = name.toLowerCase();
-      if (lower === 'all') return `${pre}<span class="mention all">@${name}</span>`;
+      if (lower === 'all') return `${pre}<span class="mention all" title="Broadcast to all members">@${name}</span>`;
       const m = memberByLower(lower);
       if (m) {
-        return `${pre}<span class="mention" title="${esc(m.name)} · ${esc(statusLabel(m.status))}">@${name}</span>`;
+        return `${pre}<button type="button" class="mention mention-pill" data-mention-filter="${esc(m.name)}" title="Filter by ${esc(m.name)} (${esc(statusLabel(m.status))})">@${name}</button>`;
       }
       const group = state.memberLowerGroups.get(lower);
       if (group?.length) {
         const tip = group.map((mem) => mem.name).join(', ');
-        return `${pre}<span class="mention" title="${esc(tip)}">@${name}</span>`;
+        return `${pre}<button type="button" class="mention mention-pill" data-mention-filter="${esc(group[0].name)}" title="${esc(tip)}">@${name}</button>`;
       }
       return all;
     });
@@ -281,51 +335,169 @@
       .replace(/<code>(<button\b[^>]*\bseq-ref\b[^>]*>#[0-9]+<\/button>)<\/code>/g, '<code class="seq-ref-only">$1</code>');
   }
 
-  // Minimal, escape-first markdown renderer (headings, lists, code, bold, italics) + mentions + #seq citations.
-  function md(src) {
-    const lines = String(src || '').split('\n');
-    let out = '', inCode = false, code = [], inList = false;
-    const inline = (t) => highlightCitations(highlightMentions(esc(t)
-      .replace(/`([^`]+)`/g, '<code>$1</code>')
-      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-      .replace(/(^|\W)\*([^*]+)\*(?=\W|$)/g, '$1<em>$2</em>')));
-    const closeList = () => { if (inList) { out += '</ul>'; inList = false; } };
-    for (const line of lines) {
-      if (line.trim().startsWith('```')) {
-        if (inCode) {
-          out += `<pre>${esc(code.join('\n'))}</pre>`;
-          code = [];
-          inCode = false;
-        } else {
-          closeList();
-          inCode = true;
+  function highlightStatusTags(html) {
+    return html
+      .replace(/(^|[\s(>])\[done\](?=$|[\s.,;:!?<)])/gi, '$1<span class="msg-tag msg-tag-done">done</span>')
+      .replace(/(^|[\s(>])\[stall\](?=$|[\s.,;:!?<)])/gi, '$1<span class="msg-tag msg-tag-stall">stall</span>');
+  }
+
+  function applySearchHighlight(html, query) {
+    const q = String(query || '').trim();
+    if (!q) return html;
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`(${escaped})`, 'gi');
+    // Only highlight text outside HTML tags so markup is never corrupted.
+    return html.replace(/(<[^>]+>)|([^<]+)/g, (m, tag, text) =>
+      tag ? tag : text.replace(re, '<mark class="search-hl">$1</mark>'));
+  }
+
+  // Zero-dependency escape-first Markdown renderer:
+  // fenced code blocks (with language header + copy button), inline code,
+  // bold, italic, links (https/http only), ul/ol lists, blockquotes, tables,
+  // @mentions, #seq citations, [done]/[stall] badges, and search highlighting.
+  function md(src, searchQuery = '') {
+    const lines = String(src || '').replace(/\r\n?/g, '\n').split('\n');
+    let out = '';
+    let i = 0;
+
+    const inline = (raw) => {
+      const codeSpans = [];
+      // Escape HTML first for strict XSS safety, then protect inline code spans.
+      let s = esc(raw).replace(/`([^`\n]+)`/g, (_, c) => {
+        const idx = codeSpans.push(`<code>${c}</code>`) - 1;
+        return `\u0000CODE${idx}\u0000`;
+      });
+      // Safe [text](https://...) links only (reject javascript:, data:, etc.).
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) =>
+        `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+      s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+      s = s.replace(/(^|[^\w*])\*([^*\n]+)\*(?=[^\w*]|$)/g, '$1<em>$2</em>');
+      s = highlightStatusTags(s);
+      s = highlightCitations(highlightMentions(s));
+      s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || '');
+      return searchQuery ? applySearchHighlight(s, searchQuery) : s;
+    };
+
+    const renderCodeBlock = (lang, codeLines) => {
+      const cleanLang = String(lang || '').trim().replace(/[^\w.+#-]/g, '').slice(0, 24);
+      const body = esc(codeLines.join('\n'));
+      return `<div class="md-code-block">` +
+        `<div class="md-code-head"><span class="md-code-lang">${esc(cleanLang || 'code')}</span>` +
+        `<button type="button" class="md-code-copy" data-copy-code title="Copy code">Copy</button></div>` +
+        `<pre><code>${body}</code></pre></div>`;
+    };
+
+    const splitTableRow = (line) => {
+      let s = line.trim();
+      if (s.startsWith('|')) s = s.slice(1);
+      if (s.endsWith('|')) s = s.slice(0, -1);
+      return s.split('|').map((c) => c.trim());
+    };
+    const isTableSep = (line) => /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line);
+
+    while (i < lines.length) {
+      const line = lines[i];
+      const trimmed = line.trim();
+
+      // Fenced code block
+      const fence = trimmed.match(/^```(.*)$/);
+      if (fence) {
+        const lang = fence[1];
+        const codeLines = [];
+        i++;
+        while (i < lines.length && !lines[i].trim().startsWith('```')) {
+          codeLines.push(lines[i]);
+          i++;
         }
+        if (i < lines.length) i++;
+        out += renderCodeBlock(lang, codeLines);
         continue;
       }
-      if (inCode) {
-        code.push(line);
+
+      // Blank line
+      if (!trimmed) {
+        i++;
         continue;
       }
+
+      // Markdown table
+      if (line.includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1])) {
+        const headers = splitTableRow(line);
+        i += 2;
+        let tbl = '<div class="md-table-wrap"><table class="md-table"><thead><tr>';
+        for (const h of headers) tbl += `<th>${inline(h)}</th>`;
+        tbl += '</tr></thead><tbody>';
+        while (i < lines.length && lines[i].includes('|') && lines[i].trim()) {
+          const cells = splitTableRow(lines[i]);
+          tbl += '<tr>';
+          for (let c = 0; c < headers.length; c++) tbl += `<td>${inline(cells[c] || '')}</td>`;
+          tbl += '</tr>';
+          i++;
+        }
+        tbl += '</tbody></table></div>';
+        out += tbl;
+        continue;
+      }
+
+      // Blockquote
+      if (/^\s*>\s?/.test(line)) {
+        const qLines = [];
+        while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+          qLines.push(lines[i].replace(/^\s*>\s?/, ''));
+          i++;
+        }
+        out += `<blockquote>${qLines.map((ql) => (ql.trim() ? `<p>${inline(ql)}</p>` : '')).join('')}</blockquote>`;
+        continue;
+      }
+
+      // Heading
       const h = line.match(/^(#{1,4})\s+(.*)$/);
       if (h) {
-        closeList();
         out += `<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`;
+        i++;
         continue;
       }
-      const li = line.match(/^\s*(?:[-*]|\d+\.)\s+(.*)$/);
-      if (li) {
-        if (!inList) {
-          out += '<ul>';
-          inList = true;
+
+      // Unordered list
+      if (/^\s*[-*]\s+/.test(line)) {
+        out += '<ul>';
+        while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+          out += `<li>${inline(lines[i].replace(/^\s*[-*]\s+/, ''))}</li>`;
+          i++;
         }
-        out += `<li>${inline(li[1])}</li>`;
+        out += '</ul>';
         continue;
       }
-      closeList();
-      if (line.trim()) out += `<p>${inline(line)}</p>`;
+
+      // Ordered list
+      if (/^\s*\d+\.\s+/.test(line)) {
+        out += '<ol>';
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          out += `<li>${inline(lines[i].replace(/^\s*\d+\.\s+/, ''))}</li>`;
+          i++;
+        }
+        out += '</ol>';
+        continue;
+      }
+
+      // Paragraph (join consecutive plain lines until blank or block start)
+      const pLines = [];
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !lines[i].trim().startsWith('```') &&
+        !/^(#{1,4})\s+/.test(lines[i]) &&
+        !/^\s*[-*]\s+/.test(lines[i]) &&
+        !/^\s*\d+\.\s+/.test(lines[i]) &&
+        !/^\s*>\s?/.test(lines[i]) &&
+        !(lines[i].includes('|') && i + 1 < lines.length && isTableSep(lines[i + 1]))
+      ) {
+        pLines.push(lines[i]);
+        i++;
+      }
+      if (pLines.length) out += `<p>${pLines.map((pl) => inline(pl)).join('<br>')}</p>`;
     }
-    if (inCode) out += `<pre>${esc(code.join('\n'))}</pre>`;
-    closeList();
+
     return out;
   }
 
@@ -376,6 +548,9 @@
     state.expanded.clear();
     state.firstLoad = true;
     state.stick = true;
+    state.autoPlayedSwarm = null;
+    state.selectedMember = null;
+    state.hoveredMember = null;
     flushHistoryWaiters();
     Object.assign(state, freshCaches());
     $('f-agent').value = '';
@@ -403,7 +578,7 @@
     $('board').classList.toggle('hidden', view !== 'board');
     $('empty').classList.toggle('hidden', view !== 'empty');
     // The graph lays out against its rendered width, so redo it once visible.
-    if (view === 'board' && state.snap && state.tab === 'graph') renderGraph();
+    if (view === 'board' && state.snap && state.tab === 'team') { renderGraph(); renderMembers(); }
     if (view !== 'board') frameTeardown();
     syncWatchdog();
     if (view === 'board' && state.snap && state.tab === 'feed') {
@@ -485,8 +660,9 @@
         ingest(r);
       } else {
         settleParkedHistory(true);
-        if (woke && state.snap && state.tab === 'graph') {
+        if (woke && state.snap && state.tab === 'team') {
           renderGraph();
+          renderMembers();
         } else if (woke && state.snap && rawOn() && state.tab === 'raw') {
           renderRaw();
         }
@@ -692,8 +868,10 @@
       updateJump();
     }
     if (state.tab === 'overview') renderOverview();
-    if (state.tab === 'members') renderMembers();
-    if (graphOn() && state.tab === 'graph') renderGraph();
+    if (state.tab === 'team') {
+      renderMembers();
+      if (graphOn()) renderGraph();
+    }
   }
 
   // Completes any `#seq` jump or Graph replay action waiting on newly loaded history.
@@ -707,7 +885,7 @@
     if (state.messagesOffset === 0 && state.pendingReplay) {
       const pending = state.pendingReplay;
       state.pendingReplay = null;
-      if (state.tab === 'graph') {
+      if (state.tab === 'team') {
         if (pending.play) replayToggle();
         else if (Number.isInteger(pending.idx)) replaySeek(pending.idx);
       }
@@ -904,8 +1082,13 @@
     renderFeed(newSet);
     if (state.tab === 'overview') renderOverview();
     else renderOverviewChrome();
-    if (state.tab === 'members') renderMembers();
-    if (graphOn() && (state.tab === 'graph' || (state.graphView === 'mentions' && (state.newEdgeKeys.size > 0 || state.graphHasPulse)))) {
+    if (state.tab === 'team') {
+      renderMembers();
+      if (graphOn()) {
+        maybeAutoPlayTeam();
+        renderGraph();
+      }
+    } else if (graphOn() && state.graphView === 'mentions' && (state.newEdgeKeys.size > 0 || state.graphHasPulse)) {
       renderGraph();
     }
     if (rawOn() && state.tab === 'raw') renderRaw();
@@ -919,11 +1102,10 @@
   }
 
   // ---------- rendering ----------
-  // hive.js draws the Overview (plan, running, blocked, planned, the team) and
-  // the Members cards.
+  // hive.js draws the Overview (plan, running, blocked, planned, the team).
   {
     window.SwarmHive.hooks = {
-      members: () => selectTab('members', false, true),
+      members: () => selectTab('team', false, true),
       member: (name) => {
         const target = name === 'coordinator' ? (window.SwarmHive?.leadName || 'coordinator') : name;
         const m = (state.snap?.members || []).find((x) => x.name === target);
@@ -1126,32 +1308,77 @@
     return rest || t;
   }
 
-  function messageHtml(m, { unreadByMe = false } = {}) {
+  const GROUP_WINDOW_MS = 3 * 60 * 1000;
+
+  function canGroupMessages(prev, cur) {
+    if (!prev || !cur || isControl(prev) || isControl(cur)) return false;
+    if (prev.agent !== cur.agent) return false;
+    if ((prev.channel || 'main') !== (cur.channel || 'main')) return false;
+    const t0 = msgMs(prev), t1 = msgMs(cur);
+    if (!Number.isFinite(t0) || !Number.isFinite(t1)) return false;
+    return Math.abs(t1 - t0) <= GROUP_WINDOW_MS;
+  }
+
+  function messageHtml(m, { unreadByMe = false, grouped = false, searchQuery = '' } = {}) {
     if (isControl(m)) return controlHtml(m);
     const targets = [...(m.mentions || [])].filter((n) => n !== m.agent);
     const open = state.expanded.has(m.seq);
-    const onRoster = !!memberOf(m.agent);
+    const mem = memberOf(m.agent);
+    const onRoster = !!mem;
+    const role = mem?.role || (m.agent === 'coordinator' ? 'coordinator' : '');
+    const isCoord = role === 'coordinator';
+    const status = mem?.status || '';
     const t = msgMs(m);
     const tsTitle = esc(`#${m.seq} · ${fmtFull(t)}`);
     const dt = esc(isoTime(t));
-    const cls = ['msg', unreadByMe ? 'unread-by-me' : ''].filter(Boolean).join(' ');
+    const cls = [
+      'msg',
+      'chat-msg',
+      unreadByMe ? 'unread-by-me' : '',
+      isCoord ? 'is-coordinator' : '',
+      grouped ? 'msg-grouped' : '',
+    ].filter(Boolean).join(' ');
     const color = window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(m.agent) : '#8a8f98';
-    const avatar = window.SwarmHive?.avatarHtml ? window.SwarmHive.avatarHtml(m.agent) :
-        `<span class="msg-av" style="--av:${esc(color)}" aria-hidden="true">${esc((m.agent || '?').charAt(0).toUpperCase())}</span>`;
-    const head = `<header class="msg-head">
-            <span class="msg-who">
-              <span class="msg-author" ${onRoster ? '' : 'title="Not on the roster"'}>@${esc(m.agent)}</span>
+    const initial = esc((m.agent || '?').charAt(0).toUpperCase());
+    const statusDot = status
+      ? `<span class="chat-av-dot ${esc(status)}" title="${esc(statusLabel(status))}"></span>`
+      : '';
+    const avatarCol = grouped
+      ? `<div class="chat-av-col"><time class="chat-gutter-ts" datetime="${dt}" title="${tsTitle}">${esc(fmtClock(t))}</time></div>`
+      : `<div class="chat-av-col"><span class="chat-av" style="--av:${esc(color)}" aria-hidden="true">${initial}${statusDot}</span></div>`;
+    const pendant = mem ? renderModelPendant(mem.model, mem.driver) : '';
+    const roleBadge = role
+      ? `<span class="msg-role-badge role-${esc(role)}">${esc(role)}</span>`
+      : '';
+    const head = grouped ? '' : `<header class="msg-head chat-head">
+            <span class="msg-who chat-who">
+              <button type="button" class="msg-author chat-author" data-mention-filter="${esc(m.agent)}" ${onRoster ? `title="Filter by ${esc(m.agent)}"` : 'title="Not on the roster"'}>${esc(m.agent)}</button>
+              ${pendant}
+              ${roleBadge}
               ${channelChipHtml(m)}
               ${recipientsHtml(m)}
               ${!onRoster ? '<span class="msg-note">not on roster</span>' : ''}
             </span>
-            <time class="ts" datetime="${dt}" title="${tsTitle}">#${m.seq} · ${esc(fmtClock(t))}</time>
+            <span class="chat-meta-right">
+              <button type="button" class="chat-seq-chip" data-seq-ref="${m.seq}" title="${tsTitle}">#${m.seq}</button>
+              <time class="ts" datetime="${dt}" title="${tsTitle}">${esc(fmtClock(t))}</time>
+            </span>
           </header>`;
-    return `<article class="${cls}" data-seq="${m.seq}" data-testid="swarm-message"` +
+    const bodyText = targets.length || m.all ? stripLeadingMentions(m.text) : m.text;
+    const groupedSeq = grouped
+      ? `<span class="chat-grouped-meta"><button type="button" class="chat-seq-chip" data-seq-ref="${m.seq}" title="${tsTitle}">#${m.seq}</button></span>`
+      : '';
+    return `<article class="${cls}" data-seq="${m.seq}" data-agent="${esc(m.agent)}" data-testid="swarm-message"` +
         ` aria-label="${esc(`${m.agent}${targets.length || m.all ? ' to ' + [...targets, ...(m.all ? ['all'] : [])].join(', ') : ''}, ${fmtClock(t)}`)}">
-          ${avatar}${head}
-          <div class="msg-body md ${open ? 'open' : ''}">${md(targets.length || m.all ? stripLeadingMentions(m.text) : m.text)}</div>
-          <button type="button" class="msg-more hidden" data-testid="swarm-message-more" aria-expanded="${open}">${open ? 'Show less' : 'Show more'}</button>
+          ${avatarCol}
+          <div class="chat-col">
+            ${head}
+            <div class="msg-bubble ${isCoord ? 'is-coordinator' : ''}">
+              ${groupedSeq}
+              <div class="msg-body md ${open ? 'open' : ''}">${md(bodyText, searchQuery)}</div>
+              <button type="button" class="msg-more hidden" data-testid="swarm-message-more" aria-expanded="${open}">${open ? 'Show less' : 'Show more'}</button>
+            </div>
+          </div>
       </article>`;
   }
 
@@ -1287,15 +1514,23 @@
         state.serverFirstUnreadSeq > 0 && state.serverFirstUnreadSeq < loadedFirstSeq
       ? state.serverFirstUnreadSeq : 0;
     let firstUnreadSeq = earlierUnreadSeq;
-    const renderSlice = (slice) => slice.map((m) => {
-      const unreadByMe = myCursor !== null && m.seq > myCursor && m.agent !== state.me && seesNow(m);
-      let pre = '';
-      if (unreadByMe && !firstUnreadSeq) {
-        firstUnreadSeq = m.seq;
-        pre = `<div class="divider" role="separator" data-testid="swarm-unread-divider">New</div>`;
-      }
-      return pre + messageHtml(m, { unreadByMe });
-    }).join('');
+    const searchQuery = $('f-search').value.trim();
+    const renderSlice = (slice, prevMsg = null) => {
+      let lastRendered = prevMsg;
+      return slice.map((m) => {
+        const unreadByMe = myCursor !== null && m.seq > myCursor && m.agent !== state.me && seesNow(m);
+        let pre = '';
+        let brokeGroup = false;
+        if (unreadByMe && !firstUnreadSeq) {
+          firstUnreadSeq = m.seq;
+          pre = `<div class="divider" role="separator" data-testid="swarm-unread-divider">New</div>`;
+          brokeGroup = true;
+        }
+        const grouped = !brokeGroup && canGroupMessages(lastRendered, m);
+        lastRendered = m;
+        return pre + messageHtml(m, { unreadByMe, grouped, searchQuery });
+      }).join('');
+    };
 
     // Fast-path 2: O(delta) tail append when filters, roster, and prefix match.
     const canAppend = sameBase && prev.totalCount > 0 && totalCount > prev.totalCount &&
@@ -1319,7 +1554,7 @@
       syncBanner();
       firstUnreadSeq = prev.firstUnreadSeq;
       const beforeCount = feed.children.length;
-      const appendedHtml = renderSlice(msgs.slice(prev.totalCount));
+      const appendedHtml = renderSlice(msgs.slice(prev.totalCount), msgs[prev.totalCount - 1] || null);
       if (appendedHtml) feed.insertAdjacentHTML('beforeend', appendedHtml);
       if (feedShown() && !isHidden()) {
         const newBodies = [];
@@ -1387,8 +1622,146 @@
   }
 
   function renderMembers() {
-    // Drawn by hive.js, which index.html loads before this file.
-    window.SwarmHive.update(state.snap, $('members'), { view: 'cards' });
+    const container = $('members');
+    const s = state.snap;
+    if (!container || !s) return;
+    const list = members();
+    const activeCount = list.filter((m) => !m.killed).length;
+    const workingCount = list.filter((m) => !m.killed && m.status === 'working').length;
+    const sub = $('team-members-sub');
+    if (sub) {
+      sub.textContent = `${activeCount} active · ${workingCount} working`;
+    }
+    if (!list.length) {
+      container.innerHTML = '<div class="team-empty">No members yet.</div>';
+      return;
+    }
+    container.innerHTML = list.map((m) => {
+      const color = window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(m.name) : '#8a8f98';
+      const initial = esc((m.name || '?').charAt(0).toUpperCase());
+      const status = m.killed ? 'killed' : (m.status || 'waiting');
+      const selected = state.selectedMember === m.name;
+      const pendant = renderModelPendant(m.model, m.driver);
+      const roleBadge = m.role ? `<span class="msg-role-badge role-${esc(m.role)}">${esc(m.role)}</span>` : '';
+      const actText = m.activity && !m.killed
+        ? `<span class="tm-activity" title="${esc(m.activity)}">${esc(m.activity)}</span>`
+        : '';
+      const canOpen = Boolean(m.conversation_id && m.local !== false && canOpenConversation());
+      const openBtn = canOpen
+        ? `<button type="button" class="tm-btn primary" data-open-thread="${esc(m.conversation_id)}" title="Open member thread">Open Thread</button>`
+        : '';
+      const boardBtn = `<button type="button" class="tm-btn" data-view-board="${esc(m.name)}" title="Filter Board by ${esc(m.name)}">View in Board</button>`;
+      const unreadBadge = m.unread > 0 && !m.killed
+        ? `<span class="tm-stat unread">${m.unread} unread</span>`
+        : '';
+      return `<div class="tm-card ${selected ? 'selected' : ''} ${m.killed ? 'killed' : ''}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
+        <div class="tm-main">
+          <span class="chat-av sm" style="--av:${esc(color)}" aria-hidden="true">${initial}<span class="chat-av-dot ${esc(status)}"></span></span>
+          <div class="tm-info">
+            <div class="tm-top">
+              <span class="tm-name">${esc(m.name)}</span>
+              ${roleBadge}
+              ${pendant}
+              <span class="tm-status ${esc(status)}"><span class="tm-status-dot"></span>${esc(statusLabel(status))}</span>
+            </div>
+            <div class="tm-meta">
+              <span class="tm-stat">read #${Number(m.last_read_seq) || 0}</span>
+              <span class="tm-stat">${plural(Number(m.posts) || 0, 'post')}</span>
+              ${unreadBadge}
+              ${actText}
+            </div>
+          </div>
+        </div>
+        <div class="tm-actions">${openBtn}${boardBtn}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function selectTeamMember(name, { scrollMember = false, focusGraph = false } = {}) {
+    state.selectedMember = state.selectedMember === name ? null : name;
+    applyGraphHighlight(state.hoveredMember || state.selectedMember);
+    document.querySelectorAll('#members .tm-card').forEach((el) => {
+      el.classList.toggle('selected', el.dataset.member === state.selectedMember);
+    });
+    if (scrollMember && state.selectedMember) {
+      const card = $('members')?.querySelector(`.tm-card[data-member="${CSS.escape(state.selectedMember)}"]`);
+      card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    if (focusGraph && state.selectedMember) {
+      if (state.graphView !== 'mentions') {
+        state.graphView = 'mentions';
+        renderGraph();
+      } else {
+        applyGraphHighlight(state.selectedMember);
+      }
+      const node = $('graph')?.querySelector(`.node[data-member="${CSS.escape(state.selectedMember)}"]`);
+      if (node) {
+        node.classList.add('focus-pulse');
+        setTimeout(() => node.classList.remove('focus-pulse'), 800);
+      }
+    }
+  }
+
+  function applyGraphHighlight(activeName) {
+    const svg = $('graph');
+    if (!svg) return;
+    if (!activeName) {
+      svg.classList.remove('has-focus');
+      svg.querySelectorAll('.node, .edge').forEach((el) => {
+        el.classList.remove('hl', 'dimmed', 'selected');
+      });
+      if (state.selectedMember) {
+        svg.querySelector(`.node[data-member="${CSS.escape(state.selectedMember)}"]`)?.classList.add('selected');
+      }
+      return;
+    }
+    const connected = new Set([activeName]);
+    svg.classList.add('has-focus');
+    svg.querySelectorAll('.edge').forEach((el) => {
+      const match = el.dataset.from === activeName || el.dataset.to === activeName;
+      el.classList.toggle('hl', match);
+      el.classList.toggle('dimmed', !match);
+      if (match) {
+        connected.add(el.dataset.from);
+        connected.add(el.dataset.to);
+      }
+    });
+    svg.querySelectorAll('.node').forEach((el) => {
+      const name = el.dataset.member;
+      el.classList.toggle('selected', name === state.selectedMember);
+      el.classList.toggle('hl', connected.has(name));
+      el.classList.toggle('dimmed', !connected.has(name));
+    });
+  }
+
+  // Flexible viewport (zoom + pan + fit) for Team graph canvas.
+  const viewport = { scale: 1, tx: 0, ty: 0, dragging: false, moved: false, startX: 0, startY: 0, origTx: 0, origTy: 0 };
+  function applyViewport() {
+    const vp = $('team-viewport');
+    if (!vp) return;
+    vp.style.transform = `translate(${viewport.tx.toFixed(1)}px, ${viewport.ty.toFixed(1)}px) scale(${viewport.scale.toFixed(3)})`;
+  }
+  function zoomViewport(factor, clientX, clientY) {
+    const wrap = $('team-canvas-wrap');
+    if (!wrap) return;
+    const prev = viewport.scale;
+    const next = Math.max(0.45, Math.min(2.5, prev * factor));
+    if (next === prev) return;
+    if (Number.isFinite(clientX) && Number.isFinite(clientY)) {
+      const rect = wrap.getBoundingClientRect();
+      const ox = clientX - rect.left;
+      const oy = clientY - rect.top;
+      viewport.tx = ox - ((ox - viewport.tx) * next) / prev;
+      viewport.ty = oy - ((oy - viewport.ty) * next) / prev;
+    }
+    viewport.scale = next;
+    applyViewport();
+  }
+  function fitViewport() {
+    viewport.scale = 1;
+    viewport.tx = 0;
+    viewport.ty = 0;
+    applyViewport();
   }
 
   // Pill width that fits status dot + label (12px medium is ~6.8px a character).
@@ -1447,7 +1820,30 @@
     state.messagesOffset > 0 && state.nonControlCount > 0 ? state.nonControlCount : graphMsgs().length;
   // idx null = live (show everything). animatedSeq: the replay message whose
   // travelling dot has already been started (see renderGraph).
-  const replay = { idx: null, playing: false, timer: null, animatedSeq: null };
+  const replay = { idx: null, playing: false, autoPlaying: false, timer: null, animatedSeq: null };
+
+  function cancelAutoPlay() {
+    replay.autoPlaying = false;
+  }
+
+  function maybeAutoPlayTeam() {
+    if (!state.snap || !state.swarm) return;
+    if (state.autoPlayedSwarm === state.swarm) return;
+    if (params.get('replay')) {
+      state.autoPlayedSwarm = state.swarm;
+      return;
+    }
+    const all = graphMsgs();
+    if (!all.length) return;
+    state.autoPlayedSwarm = state.swarm;
+    if (replay.idx !== null || replay.playing) return;
+    if (state.messagesOffset > 0) return;
+    replay.idx = 0;
+    replay.playing = true;
+    replay.autoPlaying = true;
+    clearTimeout(replay.timer);
+    replay.timer = setTimeout(replayTick, 250);
+  }
 
   function edgeGeom(a, b) {
     const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1;
@@ -1581,7 +1977,7 @@
     // worker where it works) and the mention graph below. The replay bar steps both.
     // Shown before the graph is measured, so a view that was hidden gets its real width.
     const hiveOn = state.graphView !== 'mentions' && !!window.SwarmHive?.map;
-    $('tab-graph').classList.toggle('hive-on', hiveOn);
+    $('tab-team').classList.toggle('hive-on', hiveOn);
     $('hive').hidden = !hiveOn;
     document.querySelectorAll('.gview-btn').forEach((b) => {
       const on = (b.dataset.gview === 'hive') === hiveOn;
@@ -1592,7 +1988,7 @@
     const replaying = replay.idx !== null;
     if (replaying && state.messagesOffset === 0 && replay.idx > all.length) replay.idx = all.length;
     const upto = replaying ? Math.min(replay.idx, all.length) : all.length;
-    if (state.tab === 'graph' && (!hiveOn || replaying) &&
+    if (state.tab === 'team' && (!hiveOn || replaying) &&
         state.messagesOffset > 0 && !state.historyInFlight && !state.historyQueued && !state.historyError) {
       void ensureFullHistory();
     }
@@ -1637,7 +2033,7 @@
       const pulse = replaying ? cur && animateCur : newEdgeKeys.has(k);
       if (pulse) hadPulse = true;
       const id = cur ? `cur-edge-${curIdx++}` : '';
-      edgesSvg += `<path ${id ? `id="${id}"` : ''} class="edge ${e.direct ? '' : 'via-all'} ${pulse ? 'pulse' : ''} ${cur ? 'cur' : ''} ${replaying && !cur ? 'past' : ''}" d="${d}" ` +
+      edgesSvg += `<path ${id ? `id="${id}"` : ''} class="edge ${e.direct ? '' : 'via-all'} ${pulse ? 'pulse' : ''} ${cur ? 'cur' : ''} ${replaying && !cur ? 'past' : ''}" data-from="${esc(from)}" data-to="${esc(to)}" d="${d}" ` +
         `stroke-width="${w.toFixed(2)}" marker-end="url(#arrow)"><title>${esc(from)} → ${esc(to)}: ${e.direct} direct` +
         `${e.viaAll ? `, ${e.viaAll} via @all` : ''}</title></path>`;
       if (n > 1) countsSvg += `<text class="count" x="${mx}" y="${my + 3}" text-anchor="middle">${n}</text>`;
@@ -1671,8 +2067,8 @@
       const tip = n.m
         ? `${n.id} · ${n.m.role}${n.m.model ? ' · ' + n.m.model : ''} · ${statusLabel(status)} · ${n.m.steps || 0} steps · ${n.m.posts} posts · ${n.m.unread} unread${ring ? ` · ${ring} unaddressed` : ''}${broadcasts.get(n.id) ? ` · ${broadcasts.get(n.id)} @all` : ''}${n.m.activity && status === 'working' ? `\n${n.m.activity}` : ''}${n.m.owner ? `\non ${n.m.owner.label}` : ''}${n.m.conversation_id && n.m.local !== false && canOpenConversation() ? '\nClick to open conversation' : ''}`
         : `${n.id} (not on the roster)`;
-      const cls = ['node', isActive(n.id) ? '' : 'inactive', hot ? 'hot' : '', status === 'killed' ? 'killed' : '', n.m ? '' : 'outsider'].filter(Boolean).join(' ');
-      nodesSvg += `<g class="${cls}" data-conv="${esc(n.m?.conversation_id || '')}">` +
+      const cls = ['node', isActive(n.id) ? '' : 'inactive', hot ? 'hot' : '', status === 'killed' ? 'killed' : '', n.m ? '' : 'outsider', state.selectedMember === n.id ? 'selected' : ''].filter(Boolean).join(' ');
+      nodesSvg += `<g class="${cls}" data-member="${esc(n.id)}" data-conv="${esc(n.m?.conversation_id || '')}">` +
         `<title>${esc(tip)}</title>` +
         (ring ? `<rect class="ring" x="${p.x - p.w / 2 - 4}" y="${p.y - p.h / 2 - 4}" width="${p.w + 8}" height="${p.h + 8}" rx="${p.h / 2 + 4}"/>` : '') +
         `<rect class="node-box" x="${p.x - p.w / 2}" y="${p.y - p.h / 2}" width="${p.w}" height="${p.h}" rx="${p.h / 2}"/>` +
@@ -1687,6 +2083,7 @@
     // SVG animations inserted via innerHTML start on the document clock (long past),
     // so trigger the travelling dots explicitly.
     svg.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
+    applyGraphHighlight(state.hoveredMember || state.selectedMember);
     renderReplayBar(all, upto, current);
   }
 
@@ -1761,6 +2158,7 @@
 
   function replayStop() {
     replay.playing = false;
+    replay.autoPlaying = false;
     clearTimeout(replay.timer);
     replay.timer = null;
   }
@@ -1768,21 +2166,38 @@
   function replayTick() {
     const all = graphMsgs();
     if (replay.idx === null || replay.idx >= all.length) {
+      const wasAuto = replay.autoPlaying;
       replayStop();
+      if (wasAuto) replay.idx = null;
       renderGraph();
       return;
     }
     replay.idx += 1;
     renderGraph();
     if (replay.idx >= all.length) {
-      replayStop();
-      renderGraph();
+      const wasAuto = replay.autoPlaying;
+      replay.playing = false;
+      clearTimeout(replay.timer);
+      replay.timer = null;
+      if (wasAuto) {
+        replay.timer = setTimeout(() => {
+          if (!replay.autoPlaying) return;
+          replay.autoPlaying = false;
+          replay.idx = null;
+          renderGraph();
+        }, 900);
+      } else {
+        renderGraph();
+      }
       return;
     }
-    replay.timer = setTimeout(replayTick, replayDelay(all, replay.idx));
+    const baseDelay = replayDelay(all, replay.idx);
+    const delay = replay.autoPlaying ? Math.min(baseDelay, 650) : baseDelay;
+    replay.timer = setTimeout(replayTick, delay);
   }
 
   function replaySeek(idx) {
+    cancelAutoPlay();
     replayStop();
     if (state.messagesOffset > 0) {
       state.pendingReplay = { idx: Math.max(0, idx) };
@@ -1795,6 +2210,7 @@
   }
 
   function replayToggle() {
+    cancelAutoPlay();
     if (replay.playing) {
       replayStop();
       renderGraph();
@@ -1815,6 +2231,7 @@
   }
 
   function replayLive() {
+    cancelAutoPlay();
     replayStop();
     state.pendingReplay = null;
     replay.idx = null;
@@ -2863,15 +3280,15 @@
   function autoSelectTab() {
     const on = overviewOn();
     $('tabbtn-overview').classList.toggle('hidden', !on);
-    $('tabbtn-graph').classList.toggle('hidden', !graphOn());
+    $('team-graph-pane')?.classList.toggle('hidden', !graphOn());
+    $('team-splitter')?.classList.toggle('hidden', !graphOn());
     $('tabbtn-raw').classList.toggle('hidden', !rawOn());
     $('raw-btn-view').classList.toggle('hidden', !viewExists());
     if (!viewExists() && state.rawKind === 'view') {
       state.rawKind = 'members';
       if (state.tab === 'raw') renderRaw();
     }
-    if ((!on && state.tab === 'overview') || (!graphOn() && state.tab === 'graph') ||
-        (!rawOn() && state.tab === 'raw')) {
+    if ((!on && state.tab === 'overview') || (!rawOn() && state.tab === 'raw')) {
       selectTab('feed');
       return;
     }
@@ -3456,9 +3873,10 @@
   $('ov-open-coord').addEventListener('click', () => openConversation(coordinatorConv()));
 
   // ---------- events ----------
-  const TABS = ['overview', 'feed', 'members', 'graph', 'raw'];
+  const TABS = ['overview', 'feed', 'team', 'raw'];
   // byUser: an explicit choice, which stops the Overview/Board auto-pick.
-  function selectTab(tab, focus = false, byUser = false) {
+  function selectTab(rawTab, focus = false, byUser = false) {
+    const tab = normalizeTab(rawTab);
     if (byUser) state.tabChosen = true;
     document.querySelectorAll('.tab').forEach((x) => {
       const on = x.dataset.tab === tab;
@@ -3469,9 +3887,14 @@
     });
     document.querySelectorAll('.tab-body').forEach((x) => x.classList.toggle('active', x.id === `tab-${tab}`));
     state.tab = tab;
-    if (state.snap && tab === 'graph') renderGraph();
+    if (state.snap && tab === 'team') {
+      renderMembers();
+      if (graphOn()) {
+        maybeAutoPlayTeam();
+        renderGraph();
+      }
+    }
     if (state.snap && tab === 'overview') renderOverview();
-    if (state.snap && tab === 'members') renderMembers();
     if (state.snap && tab === 'raw') renderRaw();
     if (state.snap && tab === 'feed') flushFeedLayout();
     syncWatchdog();
@@ -3555,6 +3978,31 @@
       clearFilters();
       return;
     }
+    const copyCodeBtn = e.target.closest('[data-copy-code]');
+    if (copyCodeBtn) {
+      const codeEl = copyCodeBtn.closest('.md-code-block')?.querySelector('pre code');
+      if (codeEl) {
+        navigator.clipboard?.writeText(codeEl.textContent || '').then(() => {
+          copyCodeBtn.textContent = 'Copied';
+          setTimeout(() => { copyCodeBtn.textContent = 'Copy'; }, 1200);
+        }).catch(() => {
+          copyCodeBtn.textContent = 'Failed';
+          setTimeout(() => { copyCodeBtn.textContent = 'Copy'; }, 1200);
+        });
+      }
+      return;
+    }
+    const mentionBtn = e.target.closest('[data-mention-filter]');
+    if (mentionBtn && state.snap) {
+      const target = mentionBtn.dataset.mentionFilter;
+      const sel = $('f-agent');
+      if (sel && target) {
+        sel.value = sel.value === target ? '' : target;
+        sel.classList.toggle('set', !!sel.value);
+        renderFeed();
+      }
+      return;
+    }
     const chip = e.target.closest('.msg-channel[data-channel]');
     if (chip) {
       setChannel(chip.dataset.channel);
@@ -3605,13 +4053,138 @@
   }).observe(document.querySelector('.header'));
   new ResizeObserver(keepPinned).observe($('feed'));
   document.querySelectorAll('.gview-btn').forEach((b) => b.addEventListener('click', () => {
+    cancelAutoPlay();
     state.graphView = b.dataset.gview;
+    fitViewport();
     renderGraph();
   }));
   $('graph').addEventListener('click', (e) => {
+    if (viewport.moved) return;
     const g = e.target.closest('.node');
-    if (g?.dataset.conv) openConversation(g.dataset.conv);
+    if (!g) return;
+    cancelAutoPlay();
+    const memberName = g.dataset.member;
+    if (memberName) {
+      selectTeamMember(memberName, { scrollMember: true });
+      return;
+    }
+    if (g.dataset.conv) openConversation(g.dataset.conv);
   });
+  $('graph').addEventListener('mouseover', (e) => {
+    const g = e.target.closest('.node');
+    const name = g?.dataset.member || null;
+    if (name !== state.hoveredMember) {
+      state.hoveredMember = name;
+      applyGraphHighlight(state.hoveredMember || state.selectedMember);
+    }
+  });
+  $('graph').addEventListener('mouseleave', () => {
+    if (state.hoveredMember !== null) {
+      state.hoveredMember = null;
+      applyGraphHighlight(state.selectedMember);
+    }
+  });
+  $('members')?.addEventListener('click', (e) => {
+    const openBtn = e.target.closest('[data-open-thread]');
+    if (openBtn) {
+      e.stopPropagation();
+      openConversation(openBtn.dataset.openThread);
+      return;
+    }
+    const boardBtn = e.target.closest('[data-view-board]');
+    if (boardBtn) {
+      e.stopPropagation();
+      const target = boardBtn.dataset.viewBoard;
+      const sel = $('f-agent');
+      if (sel && target) {
+        sel.value = target;
+        sel.classList.add('set');
+      }
+      selectTab('feed', false, true);
+      if (state.snap) renderFeed();
+      return;
+    }
+    const card = e.target.closest('.tm-card[data-member]');
+    if (card) {
+      cancelAutoPlay();
+      selectTeamMember(card.dataset.member, { focusGraph: true });
+    }
+  });
+  // Zoom, pan & fit controls on the Team graph canvas.
+  $('graph-zoom-in')?.addEventListener('click', () => { cancelAutoPlay(); zoomViewport(1.2); });
+  $('graph-zoom-out')?.addEventListener('click', () => { cancelAutoPlay(); zoomViewport(1 / 1.2); });
+  $('graph-zoom-fit')?.addEventListener('click', () => { cancelAutoPlay(); fitViewport(); });
+  const canvasWrap = $('team-canvas-wrap');
+  if (canvasWrap) {
+    canvasWrap.addEventListener('wheel', (e) => {
+      if (!e.ctrlKey && !e.metaKey && Math.abs(e.deltaY) < 2) return;
+      e.preventDefault();
+      cancelAutoPlay();
+      const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+      zoomViewport(factor, e.clientX, e.clientY);
+    }, { passive: false });
+    canvasWrap.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('button, .graph-zoom-controls')) return;
+      viewport.dragging = true;
+      viewport.moved = false;
+      viewport.startX = e.clientX;
+      viewport.startY = e.clientY;
+      viewport.origTx = viewport.tx;
+      viewport.origTy = viewport.ty;
+      canvasWrap.classList.add('panning');
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!viewport.dragging) return;
+      const dx = e.clientX - viewport.startX;
+      const dy = e.clientY - viewport.startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) {
+        viewport.moved = true;
+        cancelAutoPlay();
+      }
+      if (viewport.moved) {
+        viewport.tx = viewport.origTx + dx;
+        viewport.ty = viewport.origTy + dy;
+        applyViewport();
+      }
+    });
+    window.addEventListener('pointerup', () => {
+      if (!viewport.dragging) return;
+      viewport.dragging = false;
+      canvasWrap.classList.remove('panning');
+      setTimeout(() => { viewport.moved = false; }, 0);
+    });
+  }
+  // Draggable horizontal splitter between Graph pane and Members pane.
+  const splitter = $('team-splitter');
+  const graphPane = $('team-graph-pane');
+  if (splitter && graphPane) {
+    let splitting = false;
+    let startY = 0;
+    let startH = 0;
+    splitter.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      splitting = true;
+      startY = e.clientY;
+      startH = graphPane.getBoundingClientRect().height;
+      splitter.classList.add('dragging');
+      document.body.style.userSelect = 'none';
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!splitting) return;
+      const minH = 180;
+      const maxH = Math.max(260, Math.floor(window.innerHeight * 0.72));
+      const nextH = Math.max(minH, Math.min(maxH, Math.round(startH + (e.clientY - startY))));
+      graphPane.style.height = `${nextH}px`;
+      graphPane.classList.add('resized');
+    });
+    window.addEventListener('pointerup', () => {
+      if (!splitting) return;
+      splitting = false;
+      splitter.classList.remove('dragging');
+      document.body.style.userSelect = '';
+      if (state.snap && state.tab === 'team') renderGraph();
+    });
+  }
   $('replay-caption').addEventListener('click', (e) => {
     const seqRef = e.target.closest('[data-seq-ref], [data-ov-seq]');
     if (seqRef) {
@@ -3652,7 +4225,7 @@
       closeGifModal();
       return;
     }
-    if (state.tab !== 'graph' || !state.snap || e.target.matches('input, select, textarea, button, [role="tab"]')) return;
+    if (state.tab !== 'team' || !state.snap || e.target.matches('input, select, textarea, button, [role="tab"]')) return;
     if (e.key === ' ') { e.preventDefault(); replayToggle(); }
     else if (e.key === 'ArrowLeft') replaySeek((replay.idx ?? totalGraphCount()) - 1);
     else if (e.key === 'ArrowRight') replaySeek((replay.idx ?? totalGraphCount()) + 1);
@@ -3678,7 +4251,7 @@
     if (wakeIfVisible() || isHidden()) return;
     resizeRaf = requestAnimationFrame(() => {
       if (isHidden() || !state.snap) return;
-      if (state.tab === 'graph') renderGraph();
+      if (state.tab === 'team') renderGraph();
       if (state.tab === 'feed') {
         measureClamps();
         keepPinned();
@@ -3688,7 +4261,7 @@
     });
   });
 
-  // URL params: ?tab=overview|feed|members|graph|raw; ?replay=N;
+  // URL params: ?tab=overview|feed|team|members|graph|raw; ?replay=N;
   // ?narrator=plain; ?conversationId=X stands in for the pane's conversation
   // when the page is opened standalone.
   if (urlTabChosen) selectTab(initialTab, false, true);
@@ -3702,7 +4275,7 @@
   setInterval(() => {
     if (isHidden() || !state.snap || state.view !== 'board') return;
     renderMeta();
-    if (state.tab === 'members') renderMembers();
+    if (state.tab === 'team') renderMembers();
     if (state.tab === 'overview') renderOverviewChrome();
   }, 5000);
 })();

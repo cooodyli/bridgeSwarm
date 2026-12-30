@@ -294,11 +294,13 @@ func TestPreloadAndStaticAssets(t *testing.T) {
 		ct   string
 		sub  string
 	}{
-		{"/", "text/html", `<script src="/preload.js"></script>`},
-		{"/app.js", "application/javascript", "/api/swarm"},
+		{"/", "text/html", `data-tab="team"`},
+		{"/index.html", "text/html", `id="team-splitter"`},
+		{"/app.js", "application/javascript", "renderModelPendant"},
+		{"/app.js", "application/javascript", "maybeAutoPlayTeam"},
 		{"/hive.js", "application/javascript", "o2"},
-		{"/styles.css", "text/css", "--sw-bg"},
-		{"/hive.css", "text/css", ".o2"},
+		{"/styles.css", "text/css", ".model-pendant"},
+		{"/hive.css", "text/css", "#tab-team.hive-on"},
 		{"/gif.js", "application/javascript", "GIF"},
 		{"/narrator_bootstrap.js", "text/plain", "window"},
 	} {
