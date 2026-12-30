@@ -1065,6 +1065,33 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
 }
 .feed .msg.chat-msg.is-coordinator {
   background: transparent;
+  grid-template-columns: minmax(0, 1fr) 34px;
+}
+.feed .msg.chat-msg.is-coordinator .chat-col {
+  grid-column: 1;
+  align-items: flex-end;
+}
+.feed .msg.chat-msg.is-coordinator .chat-av-col {
+  grid-column: 2;
+}
+.feed .msg.chat-msg.is-coordinator .chat-head {
+  width: 100%;
+  flex-direction: row-reverse;
+}
+.feed .msg.chat-msg.is-coordinator .chat-who {
+  flex-direction: row-reverse;
+}
+.feed .msg.chat-msg.is-coordinator .chat-meta-right {
+  margin-left: 0;
+  margin-right: auto;
+}
+.feed .msg.chat-msg.is-coordinator .msg-bubble {
+  max-width: 88%;
+  border-radius: 10px 4px 10px 10px;
+  text-align: left;
+}
+.feed .msg.chat-msg.is-coordinator.msg-grouped .msg-bubble {
+  border-radius: 10px 8px 10px 10px;
 }
 .feed .msg.chat-msg.unread-by-me .msg-bubble {
   border-color: color-mix(in srgb, var(--sw-primary) 34%, var(--sw-card-border));
