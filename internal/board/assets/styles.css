@@ -2940,21 +2940,31 @@ mark.search-hl {
   color: var(--sw-primary);
 }
 
-/* On-demand omnidirectional topology & bottleneck heat */
+/* On-demand omnidirectional directional-gradient signal streams */
+.ovf-svg {
+  color: rgba(100, 116, 139, 0.85);
+}
+:root[data-theme="dark"] .ovf-svg {
+  color: rgba(148, 163, 184, 0.78);
+}
 .ovf-strand {
   fill: none;
-  stroke: rgba(100, 116, 139, 0.45);
   stroke-linecap: round;
-  transition: opacity 260ms ease, stroke 260ms ease, stroke-width 260ms ease;
+  transition: opacity 260ms ease, stroke-width 260ms ease;
 }
-:root[data-theme="dark"] .ovf-strand {
-  stroke: rgba(148, 163, 184, 0.42);
+.ovf-strand.idle-track {
+  stroke-width: 1.25;
+  opacity: 0.75;
 }
-.ovf-link-group.is-backbone .ovf-strand.main { stroke-width: 1.25; opacity: 0.62; }
-.ovf-link-group.is-backbone .ovf-strand.sub { stroke-width: 0.85; opacity: 0.16; }
-.ovf-link-group.is-peer .ovf-strand.main { stroke-width: 1.25; opacity: 0; stroke-dasharray: 3.5 3.5; }
-.ovf-link-group.is-peer .ovf-strand.sub { stroke-width: 0.85; opacity: 0; }
-.ovf-freq { opacity: 0; transition: opacity 140ms ease; }
+.ovf-strand.dir-track {
+  stroke-width: var(--sw, 1.75);
+  opacity: 0;
+}
+.ovf-end-dot {
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+.ovf-freq { opacity: 0; transition: opacity 180ms ease; }
 .ovf-freq rect {
   fill: var(--sw-card);
   stroke: var(--sw-card-border);
@@ -2967,36 +2977,39 @@ mark.search-hl {
   fill: var(--sw-fg);
 }
 
-/* Active handoff arc always visible */
-.ovf-link-group.is-cur .ovf-strand.main {
-  stroke: #4f7cff;
-  stroke-width: 2.25;
-  opacity: 0.92;
+/* Active handoff or live working stream: solid directional gradient + endpoint dots */
+.ovf-link-group.is-cur .ovf-strand.idle-track,
+.ovf-link-group.is-live-working .ovf-strand.idle-track {
+  opacity: 0;
 }
-.ovf-link-group.is-cur .ovf-strand.sub {
-  stroke: #6366f1;
-  opacity: 0.36;
+.ovf-link-group.is-cur .ovf-strand.dir-track {
+  stroke-width: var(--sw, 2);
+  opacity: 0.94;
 }
-:root[data-theme="dark"] .ovf-link-group.is-cur .ovf-strand.main { stroke: #818cf8; }
+.ovf-link-group.is-live-working .ovf-strand.dir-track {
+  stroke-width: 1.75;
+  opacity: 0.76;
+}
+.ovf-link-group.is-cur .ovf-end-dot,
+.ovf-link-group.is-live-working .ovf-end-dot {
+  opacity: 0.9;
+}
 
-/* All links ON or Hover/Selected focus illuminates omnidirectional edges + frequency badges */
-.ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-strand.main,
-.ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-strand.main,
-.ovf-stage.has-focus .ovf-link-group.hl .ovf-strand.main {
-  stroke: #4f7cff;
-  stroke-width: var(--sw, 1.6);
-  opacity: 0.78;
+/* All links ON or Hover/Selected focus illuminates omnidirectional directional streams + frequency badges */
+.ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-strand.idle-track,
+.ovf-stage.has-focus .ovf-link-group.hl .ovf-strand.idle-track {
+  opacity: 0;
 }
-.ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-strand.sub,
-.ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-strand.sub,
-.ovf-stage.has-focus .ovf-link-group.hl .ovf-strand.sub {
-  stroke: #6366f1;
-  opacity: 0.28;
+.ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-strand.dir-track,
+.ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-strand.dir-track,
+.ovf-stage.has-focus .ovf-link-group.hl .ovf-strand.dir-track {
+  stroke-width: var(--sw, 1.75);
+  opacity: 0.85;
 }
-:root[data-theme="dark"] .ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-strand.main,
-:root[data-theme="dark"] .ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-strand.main,
-:root[data-theme="dark"] .ovf-stage.has-focus .ovf-link-group.hl .ovf-strand.main {
-  stroke: #818cf8;
+.ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-end-dot,
+.ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-end-dot,
+.ovf-stage.has-focus .ovf-link-group.hl .ovf-end-dot {
+  opacity: 0.85;
 }
 .ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-freq,
 .ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-freq,
@@ -3004,8 +3017,12 @@ mark.search-hl {
   opacity: 1;
 }
 .ovf-stage.has-focus .ovf-link-group.dimmed .ovf-strand { opacity: 0.10 !important; }
+.ovf-stage.has-focus .ovf-link-group.dimmed .ovf-end-dot { opacity: 0 !important; }
 .ovf-stage.has-focus .ovf-link-group.dimmed .ovf-freq { opacity: 0 !important; }
 .ovf-stage.has-focus .ovf-card.dimmed { opacity: 0.22; }
+@media (prefers-reduced-motion: reduce) {
+  .ovf-comet { display: none; }
+}
 
 /* Live Handoff Ticker */
 .ov-flow-ticker {

@@ -4249,6 +4249,19 @@
     });
   }
 
+  function cardEdgePoint(c, w, h, toward, margin = 2) {
+    const dx = toward.x - c.x;
+    const dy = toward.y - c.y;
+    if (Math.abs(dx) < 0.001 && Math.abs(dy) < 0.001) return { x: c.x, y: c.y };
+    const hw = w / 2 + margin;
+    const hh = h / 2 + margin;
+    const t = Math.min(
+      Math.abs(dx) > 0.001 ? hw / Math.abs(dx) : Infinity,
+      Math.abs(dy) > 0.001 ? hh / Math.abs(dy) : Infinity,
+    );
+    return { x: c.x + dx * t, y: c.y + dy * t };
+  }
+
   function ovfQuadArc(a, b, bend = 0.14) {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
@@ -4525,23 +4538,30 @@
     const orbitSvg = `<ellipse class="ovf-orbit" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"/>`;
     const sectorLabelsHtml = '';
 
+    let defsSvg = '';
     let linksSvg = '';
     let packetsSvg = '';
     let pidSeq = 0;
 
-    const addPacket = (pathId, continuous = false) => {
-      const attrs = continuous
-        ? 'dur="1.8s" repeatCount="indefinite"'
-        : 'dur="0.9s" begin="indefinite" fill="freeze"';
-      const cls = continuous ? 'flow-packet is-live-pulse dot-anim' : 'flow-packet dot-anim';
-      packetsSvg += `<circle class="${cls}" r="${continuous ? 2.6 : 3.2}"><animateMotion ${attrs}><mpath href="#${pathId}"/></animateMotion></circle>`;
+    const sizeOf = (name) => (name === coord.name ? { w: coordW, h: coordH } : { w: workerW, h: workerH });
+
+    const addComet = (pathId, color, continuous = false) => {
+      const dur = continuous ? '1.9s' : '0.92s';
+      const motionAttr = continuous
+        ? `dur="${dur}" repeatCount="indefinite"`
+        : `dur="${dur}" begin="indefinite" fill="freeze"`;
+      // Crisp core dot + subtle soft halo gliding cleanly from sender -> receiver (zero neon glow).
+      packetsSvg += `<g class="ovf-comet${continuous ? ' is-live-pulse' : ''}">` +
+        `<circle r="6" fill="${esc(color)}" opacity="0.18"><animateMotion class="dot-anim" ${motionAttr}><mpath href="#${pathId}"/></animateMotion></circle>` +
+        `<circle r="2.8" fill="${esc(color)}" opacity="0.96"><animateMotion class="dot-anim" ${motionAttr}><mpath href="#${pathId}"/></animateMotion></circle>` +
+        `</g>`;
     };
 
-    // Radial Coordinator <-> Worker omnidirectional spokes.
+    // Radial Coordinator <-> Worker edge-anchored directional gradient streams.
     for (const wm of orderedWorkers) {
-      const a = nodeCenter.get(coord.name);
-      const b = nodeCenter.get(wm.name);
-      if (!a || !b) continue;
+      const ca = nodeCenter.get(coord.name);
+      const cb = nodeCenter.get(wm.name);
+      if (!ca || !cb) continue;
       const pk = coord.name < wm.name ? `${coord.name}|${wm.name}` : `${wm.name}|${coord.name}`;
       const pair = pairTotals.get(pk);
       const count = pair ? pair.total : 0;
@@ -4549,22 +4569,45 @@
       const revCur = isCurEdge(wm.name, coord.name);
       const activeCur = fwdCur || revCur;
       const isLiveWorking = !replaying && !wm.killed && wm.status === 'working';
-      const p1 = revCur ? b : a;
-      const p2 = revCur ? a : b;
-      const sw = count > 0 ? (1.1 + (2.0 * count) / maxEdgeCount).toFixed(2) : '1.10';
-      const pid = (activeCur || isLiveWorking) ? `ovf-rad-${++pidSeq}` : '';
+      const fromName = revCur ? wm.name : coord.name;
+      const toName = revCur ? coord.name : wm.name;
+      const cFrom = revCur ? cb : ca;
+      const cTo = revCur ? ca : cb;
+      const sFrom = sizeOf(fromName);
+      const sTo = sizeOf(toName);
+      const p1 = cardEdgePoint(cFrom, sFrom.w, sFrom.h, cTo, 2);
+      const p2 = cardEdgePoint(cTo, sTo.w, sTo.h, cFrom, 2);
+
+      const sw = count > 0 ? (1.35 + (1.4 * count) / maxEdgeCount).toFixed(2) : '1.25';
+      const gidIdle = `ovf-gi-${++pidSeq}`;
+      const gidDir = `ovf-gd-${pidSeq}`;
+      const fromCol = memberColor(fromName);
+      const toCol = memberColor(toName);
+      defsSvg += `<linearGradient id="${gidIdle}" gradientUnits="userSpaceOnUse" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}">` +
+        `<stop offset="0%" stop-color="currentColor" stop-opacity="0.10"/>` +
+        `<stop offset="50%" stop-color="currentColor" stop-opacity="0.42"/>` +
+        `<stop offset="100%" stop-color="currentColor" stop-opacity="0.10"/></linearGradient>` +
+        `<linearGradient id="${gidDir}" gradientUnits="userSpaceOnUse" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}">` +
+        `<stop offset="0%" stop-color="${esc(fromCol)}" stop-opacity="0.48"/>` +
+        `<stop offset="100%" stop-color="${esc(toCol)}" stop-opacity="0.96"/></linearGradient>`;
+
+      const pid = (activeCur || isLiveWorking) ? `ovf-rad-${pidSeq}` : '';
       const arc = ovfQuadArc(p1, p2, 0.08);
       const badge = count > 0
         ? `<g class="ovf-freq"><rect x="${(arc.bx - 15).toFixed(1)}" y="${(arc.by - 9).toFixed(1)}" width="30" height="18" rx="9"/><text x="${arc.bx.toFixed(1)}" y="${(arc.by + 4).toFixed(1)}" text-anchor="middle">×${count}</text></g>`
         : '';
+      const ports = `<circle class="ovf-end-dot" cx="${p1.x.toFixed(1)}" cy="${p1.y.toFixed(1)}" r="2.2" fill="${esc(fromCol)}"/>` +
+        `<circle class="ovf-end-dot" cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="2.2" fill="${esc(toCol)}"/>`;
       const cls = ['ovf-link-group', 'is-backbone', count > 0 ? 'has-traffic' : '', isLiveWorking ? 'is-live-working' : '', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
       linksSvg += `<g class="${cls}" data-from="${esc(coord.name)}" data-to="${esc(wm.name)}">` +
-        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${arc.d}" style="--sw:${sw}"/>${badge}</g>`;
-      if (pid && activeCur && animateCur) addPacket(pid, false);
-      else if (pid && isLiveWorking) addPacket(pid, true);
+        `<path class="ovf-strand idle-track" d="${arc.d}" stroke="url(#${gidIdle})"/>` +
+        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand dir-track" d="${arc.d}" stroke="url(#${gidDir})" style="--sw:${sw}"/>` +
+        `${ports}${badge}</g>`;
+      if (pid && activeCur && animateCur) addComet(pid, toCol, false);
+      else if (pid && isLiveWorking) addComet(pid, toCol, true);
     }
 
-    // Omnidirectional Worker <-> Worker peer arcs.
+    // Omnidirectional Worker <-> Worker edge-anchored directional gradient streams.
     const peerPairs = [...pairTotals.values()].filter((p) => p.a !== coord.name && p.b !== coord.name && nodeCenter.has(p.a) && nodeCenter.has(p.b));
     peerPairs.sort((a, b) => b.total - a.total);
     for (const p of peerPairs) {
@@ -4573,27 +4616,40 @@
       const fwdCur = isCurEdge(p.a, p.b);
       const revCur = isCurEdge(p.b, p.a);
       const activeCur = fwdCur || revCur;
-      const p1 = revCur ? cb : ca;
-      const p2 = revCur ? ca : cb;
+      const fromName = revCur ? p.b : p.a;
+      const toName = revCur ? p.a : p.b;
+      const cFrom = revCur ? cb : ca;
+      const cTo = revCur ? ca : cb;
       // Curve gently away from center so peer chords never cross directly over Coordinator.
-      const midX = (p1.x + p2.x) / 2;
-      const midY = (p1.y + p2.y) / 2;
+      const midX = (cFrom.x + cTo.x) / 2;
+      const midY = (cFrom.y + cTo.y) / 2;
       const vx = midX - cx;
       const vy = midY - cy;
       const vLen = Math.hypot(vx, vy) || 1;
-      const push = 38;
-      const ctrlX = midX + (vx / vLen) * push;
-      const ctrlY = midY + (vy / vLen) * push;
-      const d = `M${p1.x.toFixed(1)},${p1.y.toFixed(1)} Q${ctrlX.toFixed(1)},${ctrlY.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
-      const bx = 0.25 * p1.x + 0.5 * ctrlX + 0.25 * p2.x;
-      const by = 0.25 * p1.y + 0.5 * ctrlY + 0.25 * p2.y;
-      const sw = (1.15 + (2.1 * p.total) / maxEdgeCount).toFixed(2);
-      const pid = activeCur ? `ovf-peer-${++pidSeq}` : '';
+      const ctrl = { x: midX + (vx / vLen) * 40, y: midY + (vy / vLen) * 40 };
+      const p1 = cardEdgePoint(cFrom, workerW, workerH, ctrl, 2);
+      const p2 = cardEdgePoint(cTo, workerW, workerH, ctrl, 2);
+
+      const d = `M${p1.x.toFixed(1)},${p1.y.toFixed(1)} Q${ctrl.x.toFixed(1)},${ctrl.y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+      const bx = 0.25 * p1.x + 0.5 * ctrl.x + 0.25 * p2.x;
+      const by = 0.25 * p1.y + 0.5 * ctrl.y + 0.25 * p2.y;
+      const sw = (1.4 + (1.5 * p.total) / maxEdgeCount).toFixed(2);
+      const gidDir = `ovf-pg-${++pidSeq}`;
+      const fromCol = memberColor(fromName);
+      const toCol = memberColor(toName);
+      defsSvg += `<linearGradient id="${gidDir}" gradientUnits="userSpaceOnUse" x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}">` +
+        `<stop offset="0%" stop-color="${esc(fromCol)}" stop-opacity="0.48"/>` +
+        `<stop offset="100%" stop-color="${esc(toCol)}" stop-opacity="0.96"/></linearGradient>`;
+
+      const pid = activeCur ? `ovf-peer-${pidSeq}` : '';
       const badge = `<g class="ovf-freq"><rect x="${(bx - 15).toFixed(1)}" y="${(by - 9).toFixed(1)}" width="30" height="18" rx="9"/><text x="${bx.toFixed(1)}" y="${(by + 4).toFixed(1)}" text-anchor="middle">×${p.total}</text></g>`;
+      const ports = `<circle class="ovf-end-dot" cx="${p1.x.toFixed(1)}" cy="${p1.y.toFixed(1)}" r="2.2" fill="${esc(fromCol)}"/>` +
+        `<circle class="ovf-end-dot" cx="${p2.x.toFixed(1)}" cy="${p2.y.toFixed(1)}" r="2.2" fill="${esc(toCol)}"/>`;
       const cls = ['ovf-link-group', 'is-peer', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
       linksSvg += `<g class="${cls}" data-from="${esc(p.a)}" data-to="${esc(p.b)}">` +
-        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${d}" style="--sw:${sw}"/>${badge}</g>`;
-      if (pid && animateCur) addPacket(pid, false);
+        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand dir-track" d="${d}" stroke="url(#${gidDir})" style="--sw:${sw}"/>` +
+        `${ports}${badge}</g>`;
+      if (pid && animateCur) addComet(pid, toCol, false);
     }
 
     // Inline quick actions when a card is locked/selected.
@@ -4627,8 +4683,10 @@
 
     if (canPatch) {
       existingStage.classList.toggle('has-active-focal', hasActiveFocal);
+      const defsEl = existingStage.querySelector('.ovf-defs');
       const linksG = existingStage.querySelector('.ovf-links');
       const packetsG = existingStage.querySelector('.ovf-packets');
+      if (defsEl) defsEl.innerHTML = defsSvg;
       if (linksG) linksG.innerHTML = linksSvg;
       if (packetsG) {
         packetsG.innerHTML = packetsSvg;
@@ -4736,7 +4794,7 @@
       }
 
       canvas.innerHTML = `<div class="ovf-stage${hasActiveFocal ? ' has-active-focal' : ''}" data-layout-key="${esc(layoutKey)}" style="width:${stageW}px;height:${stageH}px">` +
-        `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true">${orbitSvg}<g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g></svg>` +
+        `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true"><defs class="ovf-defs">${defsSvg}</defs>${orbitSvg}<g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g></svg>` +
         `${sectorLabelsHtml}${cardsHtml}` +
         `</div>`;
 
