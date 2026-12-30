@@ -1367,7 +1367,7 @@
       ? `<span class="chat-av-dot ${esc(status)}" title="${esc(statusLabel(status))}"></span>`
       : '';
     const avatarCol = grouped
-      ? `<div class="chat-av-col"><time class="chat-gutter-ts" datetime="${dt}" title="${tsTitle}">${esc(fmtClock(t))}</time></div>`
+      ? '<div class="chat-av-col" aria-hidden="true"></div>'
       : `<div class="chat-av-col"><span class="chat-av" style="--av:${esc(color)}" aria-hidden="true">${initial}${statusDot}</span></div>`;
     const pendant = mem ? renderModelPendant(mem.model, mem.driver) : '';
     // Only show subtle Lead/Monitor/Narrator tag; omit redundant "worker" badge.
@@ -1397,21 +1397,23 @@
     if (m.all) {
       toPills.push('<span class="to-pill is-all" title="Broadcast to all members">@all</span>');
     }
+    const shortClock = Number.isFinite(t) ? clockFormat.format(new Date(t)) : '';
+    const groupedMeta = grouped
+      ? `<span class="chat-grouped-meta${toPills.length ? '' : ' is-float'}"><button type="button" class="chat-seq-chip" data-seq-ref="${m.seq}" title="${tsTitle}">#${m.seq}</button>${shortClock ? `<time class="ts" datetime="${dt}" title="${tsTitle}">${esc(shortClock)}</time>` : ''}</span>`
+      : '';
     const toRow = toPills.length
-      ? `<div class="chat-to-row" aria-label="Addressed to">${toPills.join('')}</div>`
+      ? `<div class="chat-to-row" aria-label="Addressed to"><span class="chat-to-pills">${toPills.join('')}</span>${groupedMeta}</div>`
       : '';
     const bodyText = targets.length || m.all ? stripLeadingMentions(m.text) : m.text;
-    const groupedSeq = grouped
-      ? `<span class="chat-grouped-meta"><button type="button" class="chat-seq-chip" data-seq-ref="${m.seq}" title="${tsTitle}">#${m.seq}</button></span>`
-      : '';
+    const floatingMeta = grouped && !toPills.length ? groupedMeta : '';
     return `<article class="${cls}" data-seq="${m.seq}" data-agent="${esc(m.agent)}" data-testid="swarm-message"` +
         ` aria-label="${esc(`${m.agent}${targets.length || m.all ? ' to ' + [...targets, ...(m.all ? ['all'] : [])].join(', ') : ''}, ${fmtClock(t)}`)}">
           ${avatarCol}
           <div class="chat-col">
             ${head}
             <div class="msg-bubble ${isCoord ? 'is-coordinator' : ''}">
-              ${groupedSeq}
               ${toRow}
+              ${floatingMeta}
               <div class="msg-body md ${open ? 'open' : ''}">${md(bodyText, searchQuery)}</div>
               <button type="button" class="msg-more hidden" data-testid="swarm-message-more" aria-expanded="${open}">${open ? 'Show less' : 'Show more'}</button>
             </div>
