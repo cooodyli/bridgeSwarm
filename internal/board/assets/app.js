@@ -4448,6 +4448,7 @@
     ovFlow.allLinks = false;
     ovFlow.selected = null;
     ovFlow.hovered = null;
+    ovFlow.replayActive = false;
     ovFlow.replayIdx = null;
     ovFlow.lastTickerSeq = null;
     ovFlow.animatedSeq = null;
@@ -4478,17 +4479,39 @@
     ovFlowApplyViewport();
   }
 
+  function ovFlowPauseReplay() {
+    if (ovFlow.timer) {
+      clearTimeout(ovFlow.timer);
+      ovFlow.timer = null;
+    }
+    ovFlow.playing = false;
+  }
+
+  function ovFlowExitReplay() {
+    ovFlowPauseReplay();
+    ovFlow.replayActive = false;
+    ovFlow.replayIdx = null;
+    renderOverviewFlow();
+  }
+
+  function ovFlowStepReplay(delta) {
+    const all = graphMsgs();
+    if (!all.length) return;
+    ovFlowPauseReplay();
+    ovFlow.replayActive = true;
+    const base = ovFlow.replayIdx === null ? all.length : ovFlow.replayIdx;
+    ovFlow.replayIdx = Math.max(1, Math.min(all.length, base + delta));
+    renderOverviewFlow();
+  }
+
   function ovFlowTick() {
     const all = graphMsgs();
-    if (!ovFlow.playing || ovFlow.replayIdx === null) return;
+    if (!ovFlow.playing || !ovFlow.replayActive || ovFlow.replayIdx === null) return;
     ovFlow.replayIdx += 1;
     if (ovFlow.replayIdx >= all.length) {
-      ovFlow.playing = false;
+      ovFlow.replayIdx = all.length;
+      ovFlowPauseReplay();
       renderOverviewFlow();
-      ovFlow.timer = setTimeout(() => {
-        ovFlow.replayIdx = null;
-        renderOverviewFlow();
-      }, 900);
       return;
     }
     renderOverviewFlow();
@@ -4497,16 +4520,19 @@
 
   function ovFlowToggleReplay() {
     if (ovFlow.playing) {
-      ovFlowStopReplay();
+      ovFlowPauseReplay();
       renderOverviewFlow();
       return;
     }
     const all = graphMsgs();
     if (!all.length) return;
-    if (ovFlow.replayIdx === null || ovFlow.replayIdx >= all.length) ovFlow.replayIdx = 0;
+    if (!ovFlow.replayActive || ovFlow.replayIdx === null || ovFlow.replayIdx >= all.length) {
+      ovFlow.replayIdx = 1;
+    }
+    ovFlow.replayActive = true;
     ovFlow.playing = true;
     renderOverviewFlow();
-    ovFlow.timer = setTimeout(ovFlowTick, 350);
+    ovFlow.timer = setTimeout(ovFlowTick, 720);
   }
 
   function ovFlowApplyFocus() {
@@ -4621,13 +4647,13 @@
     mountOverviewFlowBelowGoal();
 
     const all = graphMsgs();
-    const replaying = ovFlow.replayIdx !== null;
-    const upto = replaying ? Math.min(ovFlow.replayIdx, all.length) : all.length;
+    const replaying = Boolean(ovFlow.replayActive && ovFlow.replayIdx !== null);
+    const upto = replaying ? Math.max(0, Math.min(ovFlow.replayIdx, all.length)) : all.length;
     const shownMsgs = replaying ? all.slice(0, upto) : all;
     const current = shownMsgs.length ? shownMsgs[shownMsgs.length - 1] : null;
     const doneSet = workerDoneSet(shownMsgs);
 
-    // Controls sync (28x28 icon buttons: square-play / square-pause).
+    // Controls sync (28x28 semantic icon buttons + 26x26 step controls while in replay mode).
     const ICON_PLAY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9.5 8.5 15.5 12l-6 3.5V8.5Z"/></svg>';
     const ICON_PAUSE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M10 9v6M14 9v6"/></svg>';
     const allBtn = $('ov-flow-all');
@@ -4635,21 +4661,39 @@
       allBtn.classList.toggle('on', ovFlow.allLinks);
       allBtn.setAttribute('aria-pressed', String(ovFlow.allLinks));
     }
+    const prevBtn = $('ov-flow-prev');
+    if (prevBtn) {
+      prevBtn.classList.toggle('hidden', !replaying);
+      prevBtn.disabled = !replaying || upto <= 1;
+    }
     const repBtn = $('ov-flow-replay');
     if (repBtn) {
-      repBtn.classList.toggle('on', ovFlow.playing || replaying);
-      repBtn.setAttribute('aria-pressed', String(ovFlow.playing));
-      const repMode = ovFlow.playing ? 'pause' : 'play';
+      const isPlaying = Boolean(replaying && ovFlow.playing);
+      const isPaused = Boolean(replaying && !ovFlow.playing);
+      repBtn.classList.toggle('on', replaying);
+      repBtn.classList.toggle('is-playing', isPlaying);
+      repBtn.classList.toggle('is-paused', isPaused);
+      repBtn.setAttribute('aria-pressed', String(isPlaying));
+      const repMode = isPlaying ? 'pause' : 'play';
       if (repBtn.dataset.iconMode !== repMode) {
         repBtn.dataset.iconMode = repMode;
-        repBtn.innerHTML = ovFlow.playing ? ICON_PAUSE : ICON_PLAY;
+        repBtn.innerHTML = isPlaying ? ICON_PAUSE : ICON_PLAY;
       }
-      const repLabel = ovFlow.playing
+      const repLabel = isPlaying
         ? `Pause replay (${upto}/${all.length})`
-        : (replaying ? `Resume replay (${upto}/${all.length})` : 'Replay swarm');
+        : (isPaused ? `Resume replay (${upto}/${all.length})` : 'Replay swarm');
       repBtn.title = repLabel;
       repBtn.setAttribute('aria-label', repLabel);
       repBtn.disabled = !all.length;
+    }
+    const nextBtn = $('ov-flow-next');
+    if (nextBtn) {
+      nextBtn.classList.toggle('hidden', !replaying);
+      nextBtn.disabled = !replaying || upto >= all.length;
+    }
+    const liveBtn = $('ov-flow-live');
+    if (liveBtn) {
+      liveBtn.classList.toggle('hidden', !replaying);
     }
 
     // Separate coordinator (exact center) and workers (360° surrounding orbit).
@@ -4667,8 +4711,10 @@
     // 1. Live Situation Header pulse (<2s health).
     if (pulseEl) {
       let pulseHtml = '';
-      if (replaying) {
-        pulseHtml = `<span class="ov-pulse-dot working"></span><span class="ov-pulse-main">Replaying ${upto} of ${all.length}</span>`;
+      if (replaying && ovFlow.playing) {
+        pulseHtml = `<span class="ov-pulse-dot working is-live"></span><span class="ov-pulse-main">Replaying ${upto} of ${all.length}</span>`;
+      } else if (replaying) {
+        pulseHtml = `<span class="ov-pulse-dot paused"></span><span class="ov-pulse-main">Paused ${upto} of ${all.length}</span>`;
       } else if (anyWorking) {
         const wCount = workingW + (coordWorking ? 1 : 0);
         pulseHtml = `<span class="ov-pulse-dot working is-live"></span><span class="ov-pulse-main">${wCount} working</span>` +
@@ -5663,7 +5709,10 @@
     ovFlow.allLinks = !ovFlow.allLinks;
     renderOverviewFlow();
   });
+  $('ov-flow-prev')?.addEventListener('click', () => ovFlowStepReplay(-1));
   $('ov-flow-replay')?.addEventListener('click', () => ovFlowToggleReplay());
+  $('ov-flow-next')?.addEventListener('click', () => ovFlowStepReplay(1));
+  $('ov-flow-live')?.addEventListener('click', () => ovFlowExitReplay());
   $('ov-flow-fit')?.addEventListener('click', () => ovFlowFit());
   const ovFlowCanvas = $('ov-flow-canvas');
   if (ovFlowCanvas) {

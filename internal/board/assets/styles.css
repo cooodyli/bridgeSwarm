@@ -2820,6 +2820,8 @@ mark.search-hl {
   flex: none;
 }
 .ov-pulse-dot.working { background: var(--sw-success); }
+.ov-pulse-dot.paused { background: #d97706; }
+:root[data-theme="dark"] .ov-pulse-dot.paused { background: #fbbf24; }
 .ov-pulse-dot.waiting { background: var(--sw-warning); }
 .ov-pulse-check { font-size: 12px; font-weight: 700; color: var(--sw-success); }
 .ov-pulse-main { font-weight: 600; color: var(--sw-fg); white-space: nowrap; }
@@ -2854,19 +2856,75 @@ mark.search-hl {
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+.ov-ctrl-btn.is-step {
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
 }
 .ov-ctrl-btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--sw-primary) 45%, var(--sw-border));
-  background: color-mix(in srgb, var(--sw-primary) 7%, var(--sw-card));
-  color: var(--sw-primary);
+  border-color: color-mix(in srgb, var(--sw-fg) 24%, var(--sw-border));
+  background: color-mix(in srgb, var(--sw-fg) 5%, var(--sw-card));
+  color: var(--sw-fg);
 }
-.ov-ctrl-btn.on {
-  border-color: color-mix(in srgb, var(--sw-primary) 48%, var(--sw-border));
-  background: color-mix(in srgb, var(--sw-primary) 10%, var(--sw-card));
-  color: var(--sw-primary);
+/* Semantic active accents: indigo (All links), emerald (Playing / Live), warm amber (Paused), slate (Fit) */
+.ov-ctrl-btn.is-links:hover:not(:disabled),
+.ov-ctrl-btn.is-links.on {
+  border-color: color-mix(in srgb, #6366f1 46%, var(--sw-border));
+  background: color-mix(in srgb, #6366f1 10%, var(--sw-card));
+  color: #6366f1;
 }
-.ov-ctrl-btn:disabled { opacity: 0.42; cursor: default; }
+:root[data-theme="dark"] .ov-ctrl-btn.is-links:hover:not(:disabled),
+:root[data-theme="dark"] .ov-ctrl-btn.is-links.on {
+  border-color: color-mix(in srgb, #818cf8 48%, var(--sw-border));
+  background: color-mix(in srgb, #818cf8 14%, var(--sw-card));
+  color: #818cf8;
+}
+.ov-ctrl-btn.is-replay.is-playing {
+  border-color: color-mix(in srgb, #16a34a 48%, var(--sw-border));
+  background: color-mix(in srgb, #16a34a 11%, var(--sw-card));
+  color: #16a34a;
+}
+:root[data-theme="dark"] .ov-ctrl-btn.is-replay.is-playing {
+  border-color: color-mix(in srgb, #4ade80 48%, var(--sw-border));
+  background: color-mix(in srgb, #4ade80 14%, var(--sw-card));
+  color: #4ade80;
+}
+.ov-ctrl-btn.is-replay.is-paused {
+  border-color: color-mix(in srgb, #d97706 48%, var(--sw-border));
+  background: color-mix(in srgb, #d97706 11%, var(--sw-card));
+  color: #d97706;
+}
+:root[data-theme="dark"] .ov-ctrl-btn.is-replay.is-paused {
+  border-color: color-mix(in srgb, #fbbf24 48%, var(--sw-border));
+  background: color-mix(in srgb, #fbbf24 14%, var(--sw-card));
+  color: #fbbf24;
+}
+.ov-ctrl-btn.is-live {
+  color: #16a34a;
+  border-color: color-mix(in srgb, #16a34a 34%, var(--sw-border));
+}
+.ov-ctrl-btn.is-live:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #16a34a 52%, var(--sw-border));
+  background: color-mix(in srgb, #16a34a 12%, var(--sw-card));
+  color: #16a34a;
+}
+:root[data-theme="dark"] .ov-ctrl-btn.is-live {
+  color: #4ade80;
+  border-color: color-mix(in srgb, #4ade80 34%, var(--sw-border));
+}
+:root[data-theme="dark"] .ov-ctrl-btn.is-live:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #4ade80 52%, var(--sw-border));
+  background: color-mix(in srgb, #4ade80 14%, var(--sw-card));
+  color: #4ade80;
+}
+.ov-ctrl-btn.is-fit:hover:not(:disabled) {
+  border-color: color-mix(in srgb, #64748b 42%, var(--sw-border));
+  background: color-mix(in srgb, #64748b 9%, var(--sw-card));
+  color: var(--sw-fg);
+}
+.ov-ctrl-btn:disabled { opacity: 0.36; cursor: default; }
 
 .ov-flow-wrap {
   position: relative;
