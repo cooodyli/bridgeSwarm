@@ -2386,14 +2386,22 @@ mark.search-hl {
 /* ---- Original AGY Pixel-Art Bee Avatars ---- */
 .chat-av.bee-av {
   width: 32px;
-  height: 30px;
+  height: 32px;
   border-radius: 9px;
   background: color-mix(in srgb, var(--av, #6366f1) 16%, var(--sw-card));
   border: 1px solid color-mix(in srgb, var(--av, #6366f1) 28%, var(--sw-border));
 }
+.chat-av.bee-av .chat-av-dot {
+  top: -3px;
+  right: -3px;
+}
+.chat-av.bee-av .chat-av-prov {
+  right: -4px;
+  bottom: -4px;
+}
 .chat-av.bee-av.sm {
-  width: 30px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border-radius: 8px;
 }
 .chat-av.bee-av.lg {
@@ -2430,6 +2438,7 @@ mark.search-hl {
 }
 .pixel-bee {
   display: block;
+  margin-top: 1px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
@@ -2942,8 +2951,8 @@ mark.search-hl {
   transform-origin: 0 0;
   will-change: transform;
 }
-.ovf-stage { position: relative; }
-.ovf-svg { position: absolute; inset: 0; pointer-events: none; }
+.ovf-stage { position: relative; isolation: isolate; }
+.ovf-svg { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 
 /* Lightweight hairline plan.threads workstream group frames */
 .ovf-group {
@@ -3412,12 +3421,13 @@ mark.search-hl {
 /* Bare floating Model label + 11px Provider icon above top-left edge of Overview node card */
 .ovf-model-pill {
   position: absolute;
-  bottom: calc(100% + 4px);
-  left: 6px;
-  max-width: calc(100% - 12px);
-  padding: 0;
-  border-radius: 0;
-  background: transparent;
+  bottom: calc(100% + 5px);
+  left: 4px;
+  z-index: 5;
+  max-width: calc(100% - 8px);
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--sw-bg) 82%, transparent);
   border: none;
   box-shadow: none;
   display: inline-flex;

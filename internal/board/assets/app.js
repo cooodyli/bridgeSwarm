@@ -34,6 +34,7 @@
     // Render memoization and Board feed windowing.
     filtersSig: '',
     agentsSig: '',
+    lastFeedStatusSig: '',
     lastTasksKey: '',
     lastMembersKey: '',
     lastMembersStructureKey: '',
@@ -345,8 +346,8 @@
     const isWorking = st === 'working';
     const isKilled = st === 'killed';
     const spriteState = isWorking ? 'working' : (isKilled ? 'landed' : 'parked');
-    const w = large ? 28 : (small ? 20 : 22);
-    const h = large ? 23 : (small ? 16 : 18);
+    const w = large ? 28 : (small ? 19 : 21);
+    const h = large ? 23 : (small ? 15 : 17);
     let spriteHtml = '';
     if (window.SwarmHive?.beeFrameSrc) {
       const f0 = window.SwarmHive.beeFrameSrc(beeKey, spriteState, 0);
@@ -369,7 +370,26 @@
       provBadge = `<span class="chat-av-prov" title="${esc(prov.provider || m?.model || '')}">${providerIconSvg(prov.cls, large ? 11 : 10)}</span>`;
     }
     const cls = ['chat-av', 'bee-av', isCoord ? 'is-coord' : '', large ? 'lg' : (small ? 'sm' : ''), isWorking ? 'is-working' : '', isKilled ? 'is-killed' : ''].filter(Boolean).join(' ');
-    return `<span class="${cls}" style="--av:${esc(color)}" aria-hidden="true">${spriteHtml}${dot}${provBadge}</span>`;
+    const statusKey = `${st}|${m?.model || ''}`;
+    return `<span class="${cls}" style="--av:${esc(color)}" data-member="${esc(name)}" data-bee-key="${esc(statusKey)}" aria-hidden="true">${spriteHtml}${dot}${provBadge}</span>`;
+  }
+
+  function syncFeedAvatars() {
+    const feedEl = $('feed');
+    if (!feedEl || !state.snap) return;
+    const list = members();
+    const sig = list.map((m) => `${m.name}:${m.killed ? 'killed' : (m.status || 'waiting')}:${m.model || ''}`).join(',');
+    if (sig === state.lastFeedStatusSig) return;
+    state.lastFeedStatusSig = sig;
+    const byName = new Map(list.map((m) => [m.name, m]));
+    feedEl.querySelectorAll('.chat-av.bee-av[data-member]').forEach((el) => {
+      const name = el.dataset.member;
+      const m = byName.get(name);
+      const st = m ? (m.killed ? 'killed' : (m.status || 'waiting')) : 'waiting';
+      const nextKey = `${st}|${m?.model || ''}`;
+      if (el.dataset.beeKey === nextKey) return;
+      el.outerHTML = renderBeeAvatar(name, st, { showProvider: true });
+    });
   }
 
   function highlightMentions(html) {
@@ -1165,6 +1185,7 @@
     renderFilters();
     renderChannels();
     renderFeed(newSet);
+    syncFeedAvatars();
     if (state.tab === 'overview') renderOverview();
     else renderOverviewChrome();
     if (state.tab === 'tasks') renderTasks();
