@@ -16,14 +16,12 @@ type staticAsset struct {
 }
 
 var staticRoutes = map[string]staticAsset{
-	"/":                     {file: "assets/index.html", contentType: "text/html; charset=utf-8"},
-	"/index.html":           {file: "assets/index.html", contentType: "text/html; charset=utf-8"},
-	"/styles.css":           {file: "assets/styles.css", contentType: "text/css; charset=utf-8"},
-	"/app.js":               {file: "assets/app.js", contentType: "application/javascript; charset=utf-8"},
-	"/gif.js":               {file: "assets/gif.js", contentType: "application/javascript; charset=utf-8"},
-	"/hive.js":              {file: "assets/hive.js", contentType: "application/javascript; charset=utf-8"},
-	"/hive.css":             {file: "assets/hive.css", contentType: "text/css; charset=utf-8"},
-	"/narrator_bootstrap.js": {file: "assets/narrator_bootstrap.js", contentType: "text/plain; charset=utf-8"},
+	"/":           {file: "assets/index.html", contentType: "text/html; charset=utf-8"},
+	"/index.html": {file: "assets/index.html", contentType: "text/html; charset=utf-8"},
+	"/styles.css": {file: "assets/styles.css", contentType: "text/css; charset=utf-8"},
+	"/app.js":     {file: "assets/app.js", contentType: "application/javascript; charset=utf-8"},
+	"/hive.js":    {file: "assets/hive.js", contentType: "application/javascript; charset=utf-8"},
+	"/hive.css":   {file: "assets/hive.css", contentType: "text/css; charset=utf-8"},
 }
 
 type cachedAsset struct {

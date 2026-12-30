@@ -305,8 +305,6 @@ func TestPreloadAndStaticAssets(t *testing.T) {
 		{"/styles.css", "text/css", ".flow-strand"},
 		{"/styles.css", "text/css", ".to-pill"},
 		{"/hive.css", "text/css", "#tab-team.flow-on"},
-		{"/gif.js", "application/javascript", "GIF"},
-		{"/narrator_bootstrap.js", "text/plain", "window"},
 	} {
 		r := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		w := httptest.NewRecorder()
