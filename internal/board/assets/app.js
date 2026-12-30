@@ -331,7 +331,7 @@
     return window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(key) : '#6366f1';
   }
 
-  function renderBeeAvatar(name, status, { small = false, showProvider = false } = {}) {
+  function renderBeeAvatar(name, status, { small = false, large = false, showProvider = false } = {}) {
     const m = memberOf(name);
     const isCoord = m?.role === 'coordinator' || name === 'coordinator';
     const beeKey = isCoord ? 'coordinator' : String(name || '?');
@@ -340,8 +340,8 @@
     const isWorking = st === 'working';
     const isKilled = st === 'killed';
     const spriteState = isWorking ? 'working' : (isKilled ? 'landed' : 'parked');
-    const w = small ? 20 : 22;
-    const h = small ? 16 : 18;
+    const w = large ? 28 : (small ? 20 : 22);
+    const h = large ? 23 : (small ? 16 : 18);
     let spriteHtml = '';
     if (window.SwarmHive?.beeFrameSrc) {
       const f0 = window.SwarmHive.beeFrameSrc(beeKey, spriteState, 0);
@@ -361,9 +361,9 @@
     let provBadge = '';
     if (showProvider && (m?.model || m?.driver)) {
       const prov = classifyProvider(m?.model, m?.driver);
-      provBadge = `<span class="chat-av-prov" title="${esc(prov.provider || m?.model || '')}">${providerIconSvg(prov.cls, 10)}</span>`;
+      provBadge = `<span class="chat-av-prov" title="${esc(prov.provider || m?.model || '')}">${providerIconSvg(prov.cls, large ? 11 : 10)}</span>`;
     }
-    const cls = ['chat-av', 'bee-av', isCoord ? 'is-coord' : '', small ? 'sm' : '', isWorking ? 'is-working' : '', isKilled ? 'is-killed' : ''].filter(Boolean).join(' ');
+    const cls = ['chat-av', 'bee-av', isCoord ? 'is-coord' : '', large ? 'lg' : (small ? 'sm' : ''), isWorking ? 'is-working' : '', isKilled ? 'is-killed' : ''].filter(Boolean).join(' ');
     return `<span class="${cls}" style="--av:${esc(color)}" aria-hidden="true">${spriteHtml}${dot}${provBadge}</span>`;
   }
 
@@ -1815,6 +1815,9 @@
     const doneW = workers.filter((m) => !isRoleWorker(m) && (doneSet.has(m.name) || m.killed)).length;
     const pct = totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
 
+    const ICON_OPEN_THREAD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5v11M5 6.5h2.5M5 9.5h2.5"/></svg>';
+    const ICON_VIEW_BOARD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3 2v-2h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M5 6.8h6M5 9.2h4"/></svg>';
+
     const renderMemberCard = (m, { isRoot = false } = {}) => {
       const status = m.killed ? 'killed' : (m.status || 'waiting');
       const isWorking = status === 'working';
@@ -1826,51 +1829,56 @@
         : (m.role === 'monitor' || m.role === 'narrator'
             ? `<span class="chat-role-tag">${esc(m.role)}</span>`
             : '');
-      const taskDesc = typeof planTasks[m.name] === 'string' ? planTasks[m.name].trim() : '';
-      const taskHtml = taskDesc
-        ? `<span class="tm-task" title="${esc(taskDesc)}">${esc(taskDesc)}</span>`
+      const stateCls = isWorking ? 'is-working' : (m.killed ? 'killed' : (isDone ? 'is-done' : 'is-waiting'));
+      const statusPill = isWorking
+        ? '<span class="mt-st is-working">Working</span>'
+        : (m.killed
+            ? '<span class="mt-st is-killed">Stopped</span>'
+            : (isDone
+                ? '<span class="mt-st is-done">✓ Done</span>'
+                : '<span class="mt-st is-waiting">Waiting</span>'));
+
+      const canOpen = Boolean(m.conversation_id && m.local !== false && canOpenConversation());
+      const openBtn = canOpen
+        ? `<button type="button" class="mt-icon-btn" data-open-thread="${esc(m.conversation_id)}" title="Open Thread" aria-label="Open Thread">${ICON_OPEN_THREAD}</button>`
         : '';
+      const boardBtn = `<button type="button" class="mt-icon-btn" data-view-board="${esc(m.name)}" title="View in Board" aria-label="View in Board">${ICON_VIEW_BOARD}</button>`;
+
+      // Line 2: Coordinator progress bar OR Worker 1-line task description.
+      const taskDesc = typeof planTasks[m.name] === 'string' ? planTasks[m.name].trim() : '';
+      const line2Html = isRoot && totalW > 0
+        ? `<div class="mt-row-2"><div class="mt-root-prog"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${pct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW} done</span></div></div>`
+        : (taskDesc ? `<div class="mt-row-2"><span class="mt-task-line" title="${esc(taskDesc)}">${esc(taskDesc)}</span></div>` : '');
+
+      // Line 3: Latest 1-line excerpt + quiet right-aligned #last_seq & muted unread.
       const last = latestExcerpt.get(m.name);
       const lastSeq = Number(m.lastPostSeq) || last?.seq || 0;
-      const seqHtml = lastSeq > 0 ? `<span class="tm-stat">#${lastSeq}</span>` : '';
-      const unreadBadge = m.unread > 0 && !m.killed
-        ? `<span class="tm-stat unread">${m.unread} unread</span>`
-        : '';
       const excerptText = (isWorking && m.activity)
         ? m.activity
         : (last?.text || '');
-      const excerptHtml = excerptText
-        ? `<div class="tm-excerpt" title="${esc(excerptText)}">${esc(excerptText)}</div>`
+      const seqHtml = lastSeq > 0 ? `<span class="mt-meta-seq">#${lastSeq}</span>` : '';
+      const unreadHtml = m.unread > 0 && !m.killed
+        ? `<span class="mt-meta-unread">${m.unread} unread</span>`
         : '';
-      const progHtml = isRoot && totalW > 0
-        ? `<div class="mt-root-prog"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${pct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW} done</span></div>`
+      const line3Html = (excerptText || seqHtml || unreadHtml)
+        ? `<div class="mt-row-3"><span class="mt-excerpt-line" title="${esc(excerptText)}">${esc(excerptText)}</span><span class="mt-row-3-meta">${unreadHtml}${seqHtml}</span></div>`
         : '';
-      const canOpen = Boolean(m.conversation_id && m.local !== false && canOpenConversation());
-      const openBtn = canOpen
-        ? `<button type="button" class="tm-btn primary" data-open-thread="${esc(m.conversation_id)}" title="Open member thread">Open Thread</button>`
-        : '';
-      const boardBtn = `<button type="button" class="tm-btn" data-view-board="${esc(m.name)}" title="Filter Board by ${esc(m.name)}">Board</button>`;
-      const stateCls = isWorking ? 'is-working' : (m.killed ? 'killed' : (isDone ? 'is-done' : 'is-waiting'));
-      const statusText = isWorking ? 'Working' : (isDone ? '✓ Done' : statusLabel(status));
 
       return `<div class="tm-card mt-card ${isRoot ? 'mt-root-card' : ''} ${stateCls}" style="--mc:${esc(mc)}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
-        <div class="tm-main">
-          ${renderBeeAvatar(m.name, status, { small: !isRoot, showProvider: true })}
-          <div class="tm-info">
-            <div class="tm-top">
+        ${renderBeeAvatar(m.name, status, { large: true, showProvider: true })}
+        <div class="mt-body">
+          <div class="mt-row-1">
+            <div class="mt-id-group">
               <span class="tm-name state-name ${stateCls}">@${esc(m.name)}</span>
               ${roleTag}
-              ${taskHtml}
               ${pendant}
-              ${seqHtml}
-              ${unreadBadge}
-              <span class="tm-status ${isDone && !isWorking ? 'done' : esc(status)}"><span class="tm-status-dot"></span>${esc(statusText)}</span>
+              ${statusPill}
             </div>
-            ${progHtml}
-            ${excerptHtml}
+            <div class="mt-icon-actions">${openBtn}${boardBtn}</div>
           </div>
+          ${line2Html}
+          ${line3Html}
         </div>
-        <div class="tm-actions">${openBtn}${boardBtn}</div>
       </div>`;
     };
 
