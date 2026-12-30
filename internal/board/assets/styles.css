@@ -356,22 +356,63 @@ html { scrollbar-gutter: stable; }
 .slider::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: var(--sw-fg); border: 2px solid var(--sw-bg); }
 .slider:focus-visible { outline-offset: 3px; border-radius: 4px; }
 
-.segmented {
-  display: inline-flex; gap: 2px; padding: 2px;
-  border-radius: var(--r-lg);
-  background: var(--sw-fill);
+.segmented,
+.tk-mode-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sw-fg) 5%, transparent);
+  border: 1px solid var(--sw-border);
+  flex: none;
 }
-.segmented button {
-  height: 24px; padding: 0 10px;
-  border: 0; border-radius: var(--r-md);
-  background: transparent; color: var(--sw-fg-muted);
-  font-family: var(--sw-mono); font-size: var(--text-2xs);
+.segmented button,
+.tk-mode-btn {
+  appearance: none;
+  height: 24px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sw-fg-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
-.segmented button:hover { color: var(--sw-fg); }
-.segmented .gview-btn { font-family: var(--sw-font); font-size: var(--text-xs); }
+.segmented .raw-btn {
+  font-family: var(--sw-mono);
+}
+.segmented button:hover,
+.tk-mode-btn:hover {
+  color: var(--sw-fg);
+}
 /* Export GIF records the mention graph, so it shows with that view. */
 #tab-team.hive-on #graph-export-gif, #tab-team.flow-on #graph-export-gif { display: none; }
-.segmented button.on { background: var(--sw-bg); color: var(--sw-fg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.segmented button.on,
+.segmented button.active,
+.segmented button[aria-pressed="true"],
+.segmented button[aria-selected="true"],
+.tk-mode-btn.on,
+.tk-mode-btn.active,
+.tk-mode-btn[aria-pressed="true"],
+.tk-mode-btn[aria-selected="true"] {
+  background: var(--sw-card);
+  color: var(--sw-fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.07);
+}
+:root[data-theme="dark"] .segmented button.on,
+:root[data-theme="dark"] .segmented button.active,
+:root[data-theme="dark"] .segmented button[aria-pressed="true"],
+:root[data-theme="dark"] .segmented button[aria-selected="true"],
+:root[data-theme="dark"] .tk-mode-btn.on,
+:root[data-theme="dark"] .tk-mode-btn.active,
+:root[data-theme="dark"] .tk-mode-btn[aria-pressed="true"],
+:root[data-theme="dark"] .tk-mode-btn[aria-selected="true"] {
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+}
 
 /* ------------------------------------------------------------------ */
 /* Mentions, status                                                    */
@@ -3642,40 +3683,7 @@ mark.search-hl {
   color: var(--sw-fg-muted);
   white-space: nowrap;
 }
-.tk-mode-seg {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--sw-fill);
-  border: 1px solid var(--sw-line);
-  flex: none;
-}
-.tk-mode-btn {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--sw-fg-muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, box-shadow 140ms ease;
-}
-.tk-mode-btn:hover {
-  color: var(--sw-fg);
-}
-.tk-mode-btn.active {
-  background: var(--sw-card);
-  color: var(--sw-fg);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-}
-:root[data-theme="dark"] .tk-mode-btn.active {
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.36);
-}
+/* .tk-mode-seg & .tk-mode-btn inherit unified .segmented control styling above */
 .tk-filters {
   display: inline-flex;
   align-items: center;
