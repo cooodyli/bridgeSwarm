@@ -1493,7 +1493,7 @@
     const avatarCol = grouped
       ? '<div class="chat-av-col" aria-hidden="true"></div>'
       : `<div class="chat-av-col">${renderBeeAvatar(m.agent, status, { showProvider: true })}</div>`;
-    const pendant = mem ? renderModelPendant(mem.model, mem.driver, { omitIcon: true }) : '';
+    const pendant = mem ? renderModelPendant(mem.model, mem.driver) : '';
     // Only show subtle Lead/Monitor/Narrator tag; omit redundant "worker" badge.
     const roleTag = isCoord
       ? '<span class="chat-role-tag is-lead">Lead</span>'
