@@ -1882,6 +1882,18 @@
       </div>`;
     };
 
+    // FLIP snapshot (First): record current vertical positions & active state before re-render.
+    const reducedMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    const firstState = new Map();
+    if (!reducedMotion && container.offsetParent !== null) {
+      container.querySelectorAll('[data-member-row]').forEach((el) => {
+        firstState.set(el.dataset.memberRow, {
+          top: el.getBoundingClientRect().top,
+          wasActive: el.dataset.active === '1',
+        });
+      });
+    }
+
     const activeWorkers = workers.filter((m) => !m.killed && m.status === 'working');
     const standingByWorkers = workers.filter((m) => m.killed || m.status !== 'working');
 
@@ -1893,15 +1905,51 @@
       html += '<div class="mt-branches">';
       if (activeWorkers.length) {
         html += `<div class="mt-group-label">ACTIVE · ${activeWorkers.length}</div>`;
-        html += activeWorkers.map((m) => `<div class="mt-branch-item">${renderMemberCard(m)}</div>`).join('');
+        html += activeWorkers.map((m) => `<div class="mt-branch-item" data-member-row="${esc(m.name)}" data-active="1">${renderMemberCard(m)}</div>`).join('');
       }
       if (standingByWorkers.length) {
         html += `<div class="mt-group-label">STANDING BY · ${standingByWorkers.length}</div>`;
-        html += standingByWorkers.map((m) => `<div class="mt-branch-item">${renderMemberCard(m)}</div>`).join('');
+        html += standingByWorkers.map((m) => `<div class="mt-branch-item" data-member-row="${esc(m.name)}" data-active="0">${renderMemberCard(m)}</div>`).join('');
       }
       html += '</div>';
     }
     container.innerHTML = html;
+
+    // FLIP (Last -> Invert -> Play): smoothly glide cards that moved between STANDING BY <-> ACTIVE.
+    if (firstState.size) {
+      const animated = [];
+      container.querySelectorAll('[data-member-row]').forEach((el) => {
+        const prev = firstState.get(el.dataset.memberRow);
+        if (!prev) return;
+        const deltaY = prev.top - el.getBoundingClientRect().top;
+        if (Math.abs(deltaY) <= 2) return;
+        el.style.transition = 'none';
+        el.style.transform = `translateY(${deltaY.toFixed(1)}px)`;
+        const promoted = !prev.wasActive && el.dataset.active === '1';
+        if (promoted) el.classList.add('is-promoting');
+        animated.push(el);
+      });
+      if (animated.length) {
+        // Force a single layout reflow before playing the transform transition.
+        void container.getBoundingClientRect();
+        for (const el of animated) {
+          let cleaned = false;
+          const cleanup = () => {
+            if (cleaned) return;
+            cleaned = true;
+            el.style.transition = '';
+            el.style.transform = '';
+            el.classList.remove('is-promoting');
+          };
+          el.style.transition = 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1)';
+          el.style.transform = 'translateY(0)';
+          el.addEventListener('transitionend', (ev) => {
+            if (ev.target === el && ev.propertyName === 'transform') cleanup();
+          }, { once: true });
+          setTimeout(cleanup, 450);
+        }
+      }
+    }
   }
 
   function selectTeamMember(name, { scrollMember = false, focusGraph = false } = {}) {

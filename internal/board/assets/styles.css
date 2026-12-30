@@ -3376,6 +3376,17 @@ mark.search-hl {
 .mt-branch-item::before {
   top: 32px;
 }
+.mt-branch-item.is-promoting {
+  position: relative;
+  z-index: 20;
+}
+.mt-branch-item.is-promoting .mt-card {
+  border-color: color-mix(in srgb, var(--sw-success) 48%, var(--sw-card-border));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10), 0 0 0 2px color-mix(in srgb, var(--sw-success) 16%, transparent);
+}
+:root[data-theme="dark"] .mt-branch-item.is-promoting .mt-card {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.44), 0 0 0 2px color-mix(in srgb, var(--sw-success) 22%, transparent);
+}
 .tm-status.done { color: var(--sw-success); }
 
 /* ---- Ensure Board filter toolbar & popover menus never clip ---- */
