@@ -3710,7 +3710,7 @@ mark.search-hl {
 }
 .tm-status.done { color: var(--sw-success); }
 
-/* ---- Ensure Board sticky toolbar stays opaque edge-to-edge & popovers never clip ---- */
+/* ---- Frosted translucent Board sticky toolbar with soft fade edge & unclipped popovers ---- */
 .header {
   z-index: 35;
   background: var(--sw-bg);
@@ -3719,17 +3719,30 @@ mark.search-hl {
   position: sticky;
   top: var(--header-h, 0px);
   z-index: 30;
-  background: var(--sw-bg);
+  background: color-mix(in srgb, var(--sw-bg) 82%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
   overflow: visible;
   margin-top: -12px;
   margin-left: calc(var(--inline) * -1);
   margin-right: calc(var(--inline) * -1);
-  padding: 12px var(--inline);
+  padding: 12px var(--inline) 10px;
+  border-bottom: none;
   box-shadow: none;
   clip-path: none;
 }
+#tab-feed .toolbar::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 14px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--sw-bg) 78%, transparent), transparent);
+  pointer-events: none;
+}
 #tab-feed .toolbar.stuck {
-  border-bottom: 1px solid var(--sw-line);
+  border-bottom: none;
   box-shadow: none;
 }
 #tab-feed #filters,
