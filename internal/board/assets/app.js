@@ -4568,6 +4568,7 @@
     ovFlow.lastTickerSeq = null;
     ovFlow.animatedSeq = null;
     ovFlow.userTransformed = false;
+    ovFlow.userZoomed = false;
     ovFlow.autoFit = null;
     ovFlow.scale = 1;
     ovFlow.tx = 0;
@@ -4582,6 +4583,7 @@
 
   function ovFlowFit() {
     ovFlow.userTransformed = false;
+    ovFlow.userZoomed = false;
     if (ovFlow.autoFit) {
       ovFlow.scale = ovFlow.autoFit.scale;
       ovFlow.tx = ovFlow.autoFit.tx;
@@ -5897,17 +5899,21 @@
   const ovFlowWrap = $('ov-flow-wrap');
   if (ovFlowWrap) {
     ovFlowWrap.addEventListener('wheel', (e) => {
-      if (!e.ctrlKey && !e.metaKey) return;
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+      if (!dy) return;
       e.preventDefault();
       const prev = ovFlow.scale;
-      const next = Math.max(0.45, Math.min(2.2, prev * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
-      if (next === prev) return;
+      const sensitivity = e.ctrlKey ? 0.0085 : 0.0018;
+      const factor = Math.exp(-Math.max(-240, Math.min(240, dy)) * sensitivity);
+      const next = Math.max(0.45, Math.min(2.4, prev * factor));
+      if (Math.abs(next - prev) < 0.0005) return;
       ovFlow.userTransformed = true;
+      ovFlow.userZoomed = true;
       const rect = ovFlowWrap.getBoundingClientRect();
-      const ox = e.clientX - rect.left;
-      const oy = e.clientY - rect.top;
-      ovFlow.tx = ox - ((ox - ovFlow.tx) * next) / prev;
-      ovFlow.ty = oy - ((oy - ovFlow.ty) * next) / prev;
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      ovFlow.tx = mx - ((mx - ovFlow.tx) * next) / prev;
+      ovFlow.ty = my - ((my - ovFlow.ty) * next) / prev;
       ovFlow.scale = next;
       ovFlowApplyViewport();
     }, { passive: false });
