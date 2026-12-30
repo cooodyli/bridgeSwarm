@@ -1,0 +1,955 @@
+package mcp
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"bridgeswarm/internal/driver"
+	"bridgeswarm/internal/swarm"
+)
+
+// Tool names exposed over MCP and reused by CLI subcommands.
+const (
+	ToolManage = "bswarm_manage"
+	ToolPlan   = "bswarm_plan"
+	ToolPost   = "bswarm_post"
+	ToolRead   = "bswarm_read"
+	ToolWait   = "bswarm_wait"
+)
+
+// ManageArgs are the arguments for bswarm_manage / HandleManage.
+type ManageArgs struct {
+	SwarmID       string `json:"swarm_id"`
+	Action        string `json:"action"` // init | title | add | bind | status | kill
+	Title         string `json:"title,omitempty"`
+	Name          string `json:"name,omitempty"`
+	Role          string `json:"role,omitempty"`
+	Model         string `json:"model,omitempty"`
+	Provider      string `json:"provider,omitempty"`
+	Brief         string `json:"brief,omitempty"`
+	ThreadID      string `json:"thread_id,omitempty"`
+	T3ThreadID    string `json:"t3_thread_id,omitempty"`
+	Workspace     string `json:"workspace,omitempty"`
+	WorkspaceMode string `json:"workspace_mode,omitempty"`
+	Branch        string `json:"branch,omitempty"`
+	Driver        string `json:"driver,omitempty"`
+	Workdir       string `json:"workdir,omitempty"`
+	PID           int    `json:"pid,omitempty"`
+	Agent         string `json:"agent,omitempty"`
+}
+
+// MemberStatusView is a concise member summary returned by status queries.
+type MemberStatusView struct {
+	Name          string `json:"name"`
+	Role          string `json:"role"`
+	Status        string `json:"status"`
+	WakeMode      string `json:"wake_mode,omitempty"`
+	Model         string `json:"model,omitempty"`
+	ThreadID      string `json:"thread_id,omitempty"`
+	Workspace     string `json:"workspace,omitempty"`
+	WorkspaceMode string `json:"workspace_mode,omitempty"`
+	Driver        string `json:"driver,omitempty"`
+	PID           int    `json:"pid,omitempty"`
+	LastReadSeq   int    `json:"last_read_seq"`
+	WaitSince     int    `json:"wait_since,omitempty"`
+	Killed        bool   `json:"killed"`
+	Activity      string `json:"activity,omitempty"`
+}
+
+// ManageResult is returned by HandleManage.
+type ManageResult struct {
+	Status       string                 `json:"status"`
+	Action       string                 `json:"action"`
+	SwarmID      string                 `json:"swarm_id"`
+	Dir          string                 `json:"dir,omitempty"`
+	Title        string                 `json:"title,omitempty"`
+	Member       string                 `json:"member,omitempty"`
+	ThreadID     string                 `json:"thread_id,omitempty"`
+	BriefSeq     int                    `json:"brief_seq,omitempty"`
+	Head         int                    `json:"head,omitempty"`
+	PID          int                    `json:"pid,omitempty"`
+	WorktreePath string                 `json:"worktree_path,omitempty"`
+	Branch       string                 `json:"branch,omitempty"`
+	LogPath      string                 `json:"log_path,omitempty"`
+	Instruction  *driver.Instruction    `json:"instruction,omitempty"`
+	Members      []MemberStatusView     `json:"members,omitempty"`
+	Progress     *swarm.ProgressSummary `json:"progress,omitempty"`
+	WakeTargets  []swarm.WakeTarget     `json:"wake_targets,omitempty"`
+}
+
+// PlanArgs are the arguments for bswarm_plan / HandlePlan.
+type PlanArgs struct {
+	SwarmID string             `json:"swarm_id"`
+	Action  string             `json:"action,omitempty"` // get | set (auto-detected if empty)
+	Goal    *swarm.PlanGoal    `json:"goal,omitempty"`
+	Tasks   map[string]string  `json:"tasks,omitempty"`
+	Threads []swarm.PlanThread `json:"threads,omitempty"`
+}
+
+// PlanResult is returned by HandlePlan.
+type PlanResult struct {
+	Status  string          `json:"status"`
+	SwarmID string          `json:"swarm_id"`
+	Plan    *swarm.PlanFile `json:"plan"`
+}
+
+// PostArgs are the arguments for bswarm_post / HandlePost.
+type PostArgs struct {
+	SwarmID string `json:"swarm_id"`
+	Agent   string `json:"agent"`
+	Text    string `json:"text"`
+	Kind    string `json:"kind,omitempty"`
+	Channel string `json:"channel,omitempty"`
+}
+
+// PostResult is returned by HandlePost.
+type PostResult struct {
+	Status           string                `json:"status"`
+	SwarmID          string                `json:"swarm_id"`
+	Seq              int                   `json:"seq"`
+	Message          swarm.BoardMessage    `json:"message"`
+	Mentions         []string              `json:"mentions,omitempty"`
+	All              bool                  `json:"all,omitempty"`
+	IsDone           bool                  `json:"is_done,omitempty"`
+	WakeTargets      []swarm.WakeTarget    `json:"wake_targets,omitempty"`
+	WakeInstructions []*driver.Instruction `json:"wake_instructions,omitempty"`
+}
+
+// ReadArgs are the arguments for bswarm_read / HandleRead.
+type ReadArgs struct {
+	SwarmID string `json:"swarm_id"`
+	Agent   string `json:"agent,omitempty"`
+	Since   int    `json:"since,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+	Seqs    []int  `json:"seqs,omitempty"`
+	Status  bool   `json:"status,omitempty"`
+}
+
+// ReadResult is returned by HandleRead.
+type ReadResult struct {
+	SwarmID  string                 `json:"swarm_id"`
+	Messages []swarm.BoardMessage   `json:"messages,omitempty"`
+	Head     int                    `json:"head"`
+	Members  []MemberStatusView     `json:"members,omitempty"`
+	Progress *swarm.ProgressSummary `json:"progress,omitempty"`
+}
+
+// WaitArgs are the arguments for bswarm_wait / HandleWait.
+type WaitArgs struct {
+	SwarmID        string `json:"swarm_id"`
+	Agent          string `json:"agent"`
+	Since          int    `json:"since,omitempty"`
+	MentionsOnly   *bool  `json:"mentions_only,omitempty"`
+	TimeoutSeconds int    `json:"timeout_seconds,omitempty"`
+	PollIntervalMs int    `json:"poll_interval_ms,omitempty"`
+}
+
+// WaitResult is returned by HandleWait.
+type WaitResult struct {
+	SwarmID   string               `json:"swarm_id"`
+	Agent     string               `json:"agent"`
+	Woken     bool                 `json:"woken"`
+	Parked    bool                 `json:"parked,omitempty"`
+	TimedOut  bool                 `json:"timed_out,omitempty"`
+	WakeMode  string               `json:"wake_mode"`
+	WaitSince int                  `json:"wait_since"`
+	Head      int                  `json:"head"`
+	Messages  []swarm.BoardMessage `json:"messages,omitempty"`
+}
+
+// Handler bundles the 5 core tool handlers bound to a DataRoot (defaults to swarm.DefaultDataRoot())
+// and optional pluggable runtime drivers (e.g. "t3", "cli").
+type Handler struct {
+	DataRoot string
+
+	mu      sync.RWMutex
+	drivers map[string]driver.Driver
+}
+
+// NewHandler creates a Handler using dataRoot (or swarm.DefaultDataRoot() if empty).
+func NewHandler(dataRoot string) *Handler {
+	return &Handler{
+		DataRoot: dataRoot,
+		drivers:  make(map[string]driver.Driver),
+	}
+}
+
+// RegisterDriver attaches a pluggable Driver under name (e.g. "t3", "cli").
+// If name is empty, d.Name() is used. Passing nil removes the driver.
+func (h *Handler) RegisterDriver(name string, d driver.Driver) *Handler {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.drivers == nil {
+		h.drivers = make(map[string]driver.Driver)
+	}
+	key := strings.ToLower(strings.TrimSpace(name))
+	if key == "" && d != nil {
+		key = strings.ToLower(strings.TrimSpace(d.Name()))
+	}
+	if key == "" {
+		return h
+	}
+	if d == nil {
+		delete(h.drivers, key)
+	} else {
+		h.drivers[key] = d
+	}
+	return h
+}
+
+// WithDrivers registers all entries from drivers on the Handler and returns h.
+func (h *Handler) WithDrivers(drivers map[string]driver.Driver) *Handler {
+	for name, d := range drivers {
+		h.RegisterDriver(name, d)
+	}
+	return h
+}
+
+// Driver looks up a registered Driver by name (case-insensitive).
+func (h *Handler) Driver(name string) driver.Driver {
+	key := strings.ToLower(strings.TrimSpace(name))
+	if key == "" {
+		return nil
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.drivers[key]
+}
+
+func (h *Handler) store(swarmID string) (*swarm.Store, error) {
+	if strings.TrimSpace(swarmID) == "" {
+		return nil, errors.New("swarm_id is required")
+	}
+	root := h.DataRoot
+	if root == "" {
+		root = swarm.DefaultDataRoot()
+	}
+	return swarm.NewStore(root, swarmID), nil
+}
+
+func effectiveDriverName(memberDriver, swarmDriver string) string {
+	if d := strings.ToLower(strings.TrimSpace(memberDriver)); d != "" {
+		return d
+	}
+	return strings.ToLower(strings.TrimSpace(swarmDriver))
+}
+
+func memberViews(mf swarm.MembersFile) []MemberStatusView {
+	names := make([]string, 0, len(mf.Members))
+	for name := range mf.Members {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	out := make([]MemberStatusView, 0, len(names))
+	for _, name := range names {
+		rec := mf.Members[name]
+		if rec == nil {
+			continue
+		}
+		out = append(out, MemberStatusView{
+			Name:          name,
+			Role:          rec.Role,
+			Status:        rec.EffectiveStatus(),
+			WakeMode:      rec.WakeMode,
+			Model:         rec.Model,
+			ThreadID:      rec.EffectiveThreadID(),
+			Workspace:     rec.Workspace,
+			WorkspaceMode: rec.WorkspaceMode,
+			Driver:        rec.Driver,
+			PID:           rec.PID,
+			LastReadSeq:   rec.LastReadSeq,
+			WaitSince:     rec.WaitSince,
+			Killed:        rec.Killed,
+			Activity:      rec.Activity,
+		})
+	}
+	return out
+}
+
+// mergeLiveStatus enriches a SwarmSnapshot's members & progress using any registered drivers.
+func (h *Handler) mergeLiveStatus(ctx context.Context, snap *swarm.SwarmSnapshot) {
+	if snap == nil || len(snap.Members.Members) == 0 {
+		return
+	}
+	changed := false
+	for name, rec := range snap.Members.Members {
+		if rec == nil || rec.Killed {
+			continue
+		}
+		drvName := effectiveDriverName(rec.Driver, snap.Meta.Driver)
+		drv := h.Driver(drvName)
+		if drv == nil {
+			continue
+		}
+		stRes, err := drv.Status(ctx, driver.StatusRequest{
+			SwarmID:  snap.Meta.SwarmID,
+			Name:     name,
+			ThreadID: rec.EffectiveThreadID(),
+			PID:      rec.PID,
+		})
+		if err != nil {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(stRes.State)) {
+		case "working":
+			rec.WakeMode = swarm.WakeWorking
+			changed = true
+		case "waiting":
+			if rec.WakeMode == swarm.WakeWorking || rec.WakeMode == "" {
+				rec.WakeMode = swarm.WakeMentions
+			}
+			changed = true
+		case "stopped":
+			rec.WakeMode = swarm.WakeStopped
+			rec.Phase = "STOPPED"
+			changed = true
+		case "killed":
+			rec.Killed = true
+			rec.WakeMode = swarm.WakeStopped
+			changed = true
+		}
+		if stRes.Activity != "" {
+			rec.Activity = stRes.Activity
+			changed = true
+		}
+		if stRes.ActivityKind != "" {
+			rec.ActivityKind = stRes.ActivityKind
+			changed = true
+		}
+	}
+	if changed {
+		snap.Progress = swarm.ComputeProgress(snap.Members, snap.Plan, snap.Messages)
+	}
+}
+
+// HandleManage executes bswarm_manage (init|title|add|bind|status|kill).
+func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageResult, error) {
+	st, err := h.store(args.SwarmID)
+	if err != nil {
+		return nil, err
+	}
+	action := strings.ToLower(strings.TrimSpace(args.Action))
+	if action == "" {
+		return nil, errors.New("action is required (init|title|add|bind|status|kill)")
+	}
+
+	threadID := args.T3ThreadID
+	if threadID == "" {
+		threadID = args.ThreadID
+	}
+
+	switch action {
+	case "init":
+		meta := swarm.SwarmMeta{
+			Version: 1,
+			Backend: "local",
+			SwarmID: args.SwarmID,
+			Source:  swarm.SourceBridgeSwarm,
+			Driver:  args.Driver,
+			Workdir: args.Workdir,
+		}
+		coord := &swarm.MemberRecord{
+			ConversationID: args.SwarmID,
+			T3ThreadID:     threadID,
+			Role:           swarm.RoleCoordinator,
+			Model:          args.Model,
+			Driver:         args.Driver,
+			Workspace:      args.Workdir,
+			WorkspaceMode:  "inherit",
+			WakeMode:       swarm.WakeWorking,
+		}
+		if err := st.Init(meta, args.Title, coord); err != nil {
+			return nil, err
+		}
+		snap, err := st.Snapshot()
+		if err != nil {
+			return nil, err
+		}
+		return &ManageResult{
+			Status:   "initialized",
+			Action:   action,
+			SwarmID:  args.SwarmID,
+			Dir:      st.Dir(),
+			Title:    snap.Members.Title,
+			Head:     snap.Head,
+			Members:  memberViews(snap.Members),
+			Progress: &snap.Progress,
+		}, nil
+
+	case "title":
+		if strings.TrimSpace(args.Title) == "" {
+			return nil, errors.New("title is required for action=title")
+		}
+		if err := st.SetTitle(args.Title); err != nil {
+			return nil, err
+		}
+		return &ManageResult{
+			Status:  "updated",
+			Action:  action,
+			SwarmID: args.SwarmID,
+			Title:   args.Title,
+		}, nil
+
+	case "add":
+		if err := swarm.ValidateMemberName(args.Name); err != nil {
+			return nil, err
+		}
+		if !st.Exists() {
+			// Auto-init if add is called before explicit init.
+			if err := st.Init(swarm.SwarmMeta{
+				SwarmID: args.SwarmID,
+				Source:  swarm.SourceBridgeSwarm,
+				Driver:  args.Driver,
+				Workdir: args.Workdir,
+			}, args.Title, nil); err != nil {
+				return nil, err
+			}
+		}
+		meta, _ := st.ReadMeta()
+		effDriver := effectiveDriverName(args.Driver, meta.Driver)
+
+		role := args.Role
+		if role == "" {
+			role = swarm.RoleWorker
+		}
+		addedBy := args.Agent
+		if addedBy == "" {
+			addedBy = swarm.RoleCoordinator
+		}
+		wsMode := args.WorkspaceMode
+		if wsMode == "" {
+			wsMode = "inherit"
+		}
+		rec := &swarm.MemberRecord{
+			ConversationID: threadID,
+			T3ThreadID:     threadID,
+			Role:           role,
+			Model:          args.Model,
+			Workspace:      args.Workspace,
+			WorkspaceMode:  wsMode,
+			Driver:         effDriver,
+			PID:            args.PID,
+			WakeMode:       swarm.WakeWorking,
+			AddedBy:        addedBy,
+		}
+		if err := st.UpsertMember(args.Name, rec); err != nil {
+			return nil, err
+		}
+
+		res := &ManageResult{
+			Status:   "added",
+			Action:   action,
+			SwarmID:  args.SwarmID,
+			Dir:      st.Dir(),
+			Member:   args.Name,
+			ThreadID: threadID,
+		}
+
+		briefText := strings.TrimSpace(args.Brief)
+		if briefText != "" {
+			if !swarm.MentionsMember(briefText, args.Name) {
+				briefText = fmt.Sprintf("@%s %s", args.Name, briefText)
+			}
+			msg, err := st.AppendMessage(swarm.BoardMessage{
+				Agent: addedBy,
+				Text:  briefText,
+				Kind:  "brief",
+			})
+			if err != nil {
+				return nil, err
+			}
+			res.BriefSeq = msg.Seq
+			res.Head = msg.Seq
+			mf, err := st.ReadMembers()
+			if err == nil {
+				res.WakeTargets = swarm.ResolveWakeTargets(msg, mf.Members)
+			}
+		}
+
+		// Invoke registered driver Spawn hook when applicable:
+		// - "cli" driver: launch worker process (+ optional worktree) and persist PID/Workspace.
+		// - "t3" driver: when threadID is empty, generate delegate_task instruction.
+		if drv := h.Driver(effDriver); drv != nil {
+			shouldSpawn := effDriver == "cli" || (effDriver == "t3" && threadID == "") || (effDriver != "t3" && effDriver != "cli")
+			if shouldSpawn {
+				repoDir := args.Workdir
+				if repoDir == "" {
+					repoDir = meta.Workdir
+				}
+				spawnRes, err := drv.Spawn(ctx, driver.SpawnRequest{
+					SwarmID:   args.SwarmID,
+					Name:      args.Name,
+					Model:     args.Model,
+					Provider:  args.Provider,
+					Brief:     briefText,
+					Workspace: wsMode,
+					RepoDir:   repoDir,
+					Branch:    args.Branch,
+					ThreadID:  threadID,
+				})
+				if err != nil {
+					return nil, err
+				}
+				res.PID = spawnRes.PID
+				res.WorktreePath = spawnRes.WorktreePath
+				res.Branch = spawnRes.Branch
+				res.LogPath = spawnRes.LogPath
+				res.Instruction = spawnRes.Instruction
+				if spawnRes.ThreadID != "" {
+					res.ThreadID = spawnRes.ThreadID
+				}
+				if spawnRes.PID > 0 || spawnRes.WorktreePath != "" || spawnRes.ThreadID != "" {
+					_ = st.UpdateMember(args.Name, func(m *swarm.MemberRecord) error {
+						if spawnRes.PID > 0 {
+							m.PID = spawnRes.PID
+						}
+						if spawnRes.WorktreePath != "" {
+							m.Workspace = spawnRes.WorktreePath
+						}
+						if spawnRes.ThreadID != "" {
+							m.T3ThreadID = spawnRes.ThreadID
+							m.ConversationID = spawnRes.ThreadID
+						}
+						return nil
+					})
+				}
+			}
+		}
+
+		return res, nil
+
+	case "bind":
+		if strings.TrimSpace(args.Name) == "" {
+			return nil, errors.New("name is required for action=bind")
+		}
+		if !st.Exists() {
+			return nil, fmt.Errorf("swarm %q not found", args.SwarmID)
+		}
+		var updated swarm.MemberRecord
+		err := st.UpdateMember(args.Name, func(rec *swarm.MemberRecord) error {
+			if threadID != "" {
+				rec.T3ThreadID = threadID
+				rec.ConversationID = threadID
+			}
+			if args.Workspace != "" {
+				rec.Workspace = args.Workspace
+			}
+			if args.WorkspaceMode != "" {
+				rec.WorkspaceMode = args.WorkspaceMode
+			}
+			if args.Model != "" {
+				rec.Model = args.Model
+				rec.DesiredModel = args.Model
+				rec.AppliedModel = args.Model
+			}
+			if args.Driver != "" {
+				rec.Driver = strings.ToLower(strings.TrimSpace(args.Driver))
+			}
+			if args.PID > 0 {
+				rec.PID = args.PID
+			}
+			updated = *rec
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+		return &ManageResult{
+			Status:       "bound",
+			Action:       action,
+			SwarmID:      args.SwarmID,
+			Dir:          st.Dir(),
+			Member:       args.Name,
+			ThreadID:     updated.EffectiveThreadID(),
+			PID:          updated.PID,
+			WorktreePath: updated.Workspace,
+		}, nil
+
+	case "status":
+		if !st.Exists() {
+			return nil, fmt.Errorf("swarm %q not found", args.SwarmID)
+		}
+		snap, err := st.Snapshot()
+		if err != nil {
+			return nil, err
+		}
+		h.mergeLiveStatus(ctx, snap)
+		return &ManageResult{
+			Status:   "ok",
+			Action:   action,
+			SwarmID:  args.SwarmID,
+			Dir:      st.Dir(),
+			Title:    snap.Members.Title,
+			Head:     snap.Head,
+			Members:  memberViews(snap.Members),
+			Progress: &snap.Progress,
+		}, nil
+
+	case "kill":
+		if strings.TrimSpace(args.Name) == "" {
+			return nil, errors.New("name is required for action=kill")
+		}
+		meta, _ := st.ReadMeta()
+		mf, mfErr := st.ReadMembers()
+		if mfErr == nil {
+			if rec, ok := mf.Members[args.Name]; ok && rec != nil {
+				effDriver := effectiveDriverName(rec.Driver, meta.Driver)
+				if drv := h.Driver(effDriver); drv != nil {
+					if err := drv.Kill(ctx, driver.KillRequest{
+						SwarmID:      args.SwarmID,
+						Name:         args.Name,
+						ThreadID:     rec.EffectiveThreadID(),
+						PID:          rec.PID,
+						WorktreePath: rec.Workspace,
+						RepoDir:      meta.Workdir,
+						Branch:       args.Branch,
+					}); err != nil {
+						return nil, err
+					}
+				}
+			}
+		}
+		if err := st.KillMember(args.Name); err != nil {
+			return nil, err
+		}
+		return &ManageResult{
+			Status:  "killed",
+			Action:  action,
+			SwarmID: args.SwarmID,
+			Member:  args.Name,
+		}, nil
+
+	default:
+		return nil, fmt.Errorf("unsupported action %q: expected init|title|add|bind|status|kill", action)
+	}
+}
+
+// HandlePlan executes bswarm_plan (reads or updates plan.json).
+func (h *Handler) HandlePlan(_ context.Context, args PlanArgs) (*PlanResult, error) {
+	st, err := h.store(args.SwarmID)
+	if err != nil {
+		return nil, err
+	}
+	action := strings.ToLower(strings.TrimSpace(args.Action))
+	hasUpdates := args.Goal != nil || args.Tasks != nil || args.Threads != nil
+	if action == "get" || (action == "" && !hasUpdates) {
+		plan, err := st.ReadPlan()
+		if err != nil {
+			return nil, err
+		}
+		return &PlanResult{
+			Status:  "ok",
+			SwarmID: args.SwarmID,
+			Plan:    plan,
+		}, nil
+	}
+
+	existing, err := st.ReadPlan()
+	if err != nil {
+		return nil, err
+	}
+	if existing == nil {
+		existing = &swarm.PlanFile{}
+	}
+	if args.Goal != nil {
+		existing.Goal = args.Goal
+	}
+	if args.Tasks != nil {
+		existing.Tasks = args.Tasks
+	}
+	if args.Threads != nil {
+		existing.Threads = args.Threads
+	}
+	if err := st.WritePlan(existing); err != nil {
+		return nil, err
+	}
+	return &PlanResult{
+		Status:  "updated",
+		SwarmID: args.SwarmID,
+		Plan:    existing,
+	}, nil
+}
+
+// HandlePost executes bswarm_post (appends to board.jsonl, resolves wake_targets, and triggers registered drivers).
+func (h *Handler) HandlePost(ctx context.Context, args PostArgs) (*PostResult, error) {
+	st, err := h.store(args.SwarmID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(args.Agent) == "" {
+		return nil, errors.New("agent is required")
+	}
+	if strings.TrimSpace(args.Text) == "" {
+		return nil, errors.New("text is required")
+	}
+	if !st.Exists() {
+		return nil, fmt.Errorf("swarm %q not found; initialize with bswarm_manage(action=\"init\") first", args.SwarmID)
+	}
+
+	msg, err := st.AppendMessage(swarm.BoardMessage{
+		Agent:   args.Agent,
+		Text:    args.Text,
+		Kind:    args.Kind,
+		Channel: args.Channel,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	meta, _ := st.ReadMeta()
+	mf, err := st.ReadMembers()
+	var (
+		wakeTargets      []swarm.WakeTarget
+		wakeInstructions []*driver.Instruction
+	)
+	if err == nil {
+		wakeTargets = swarm.ResolveWakeTargets(msg, mf.Members)
+		for _, target := range wakeTargets {
+			effDriver := effectiveDriverName(target.Driver, meta.Driver)
+			drv := h.Driver(effDriver)
+			if drv == nil {
+				continue
+			}
+			wakeRes, wakeErr := drv.Wake(ctx, driver.WakeRequest{
+				SwarmID:  args.SwarmID,
+				Name:     target.Name,
+				ThreadID: target.ThreadID,
+				Message:  msg.Text,
+				Seq:      msg.Seq,
+				Sender:   msg.Agent,
+			})
+			if wakeErr == nil && wakeRes.Instruction != nil {
+				wakeInstructions = append(wakeInstructions, wakeRes.Instruction)
+			}
+		}
+	}
+
+	return &PostResult{
+		Status:           "posted",
+		SwarmID:          args.SwarmID,
+		Seq:              msg.Seq,
+		Message:          msg,
+		Mentions:         msg.Mentions,
+		All:              msg.All,
+		IsDone:           swarm.IsDoneMessage(msg.Text),
+		WakeTargets:      wakeTargets,
+		WakeInstructions: wakeInstructions,
+	}, nil
+}
+
+// HandleRead executes bswarm_read (reads board messages or roster status).
+func (h *Handler) HandleRead(ctx context.Context, args ReadArgs) (*ReadResult, error) {
+	st, err := h.store(args.SwarmID)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Exists() {
+		return nil, fmt.Errorf("swarm %q not found", args.SwarmID)
+	}
+
+	if args.Status {
+		snap, err := st.Snapshot()
+		if err != nil {
+			return nil, err
+		}
+		h.mergeLiveStatus(ctx, snap)
+		return &ReadResult{
+			SwarmID:  args.SwarmID,
+			Head:     snap.Head,
+			Members:  memberViews(snap.Members),
+			Progress: &snap.Progress,
+		}, nil
+	}
+
+	limit := args.Limit
+	if limit <= 0 && len(args.Seqs) == 0 {
+		limit = 20
+	}
+	msgs, head, err := st.ReadMessages(args.Since, limit, args.Seqs)
+	if err != nil {
+		return nil, err
+	}
+	if args.Agent != "" && head > 0 {
+		_ = st.MarkRead(args.Agent, head)
+	}
+	if msgs == nil {
+		msgs = []swarm.BoardMessage{}
+	}
+	return &ReadResult{
+		SwarmID:  args.SwarmID,
+		Messages: msgs,
+		Head:     head,
+	}, nil
+}
+
+// HandleWait executes bswarm_wait (parks agent and optionally polls until a matching message arrives).
+func (h *Handler) HandleWait(ctx context.Context, args WaitArgs) (*WaitResult, error) {
+	st, err := h.store(args.SwarmID)
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(args.Agent) == "" {
+		return nil, errors.New("agent is required")
+	}
+	if !st.Exists() {
+		return nil, fmt.Errorf("swarm %q not found", args.SwarmID)
+	}
+
+	mentionsOnly := true
+	if args.MentionsOnly != nil {
+		mentionsOnly = *args.MentionsOnly
+	}
+	wakeMode := swarm.WakeMentions
+	if !mentionsOnly {
+		wakeMode = swarm.WakeAny
+	}
+
+	mf, err := st.ReadMembers()
+	if err != nil {
+		return nil, err
+	}
+	head, err := st.HeadSeq()
+	if err != nil {
+		return nil, err
+	}
+
+	waitSince := args.Since
+	if waitSince <= 0 {
+		if rec, ok := mf.Members[args.Agent]; ok && rec != nil && rec.LastReadSeq > 0 {
+			waitSince = rec.LastReadSeq
+		} else {
+			waitSince = head
+		}
+	}
+
+	checkMessages := func() ([]swarm.BoardMessage, int, bool, error) {
+		msgs, curHead, err := st.ReadMessages(waitSince, 0, nil)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		var triggered bool
+		for _, m := range msgs {
+			if m.Control != nil || m.Agent == args.Agent {
+				continue
+			}
+			if !mentionsOnly || swarm.MentionsMember(m.Text, args.Agent) {
+				triggered = true
+				break
+			}
+		}
+		return msgs, curHead, triggered, nil
+	}
+
+	// Check immediately before parking.
+	if msgs, curHead, triggered, err := checkMessages(); err != nil {
+		return nil, err
+	} else if triggered {
+		_ = st.MarkRead(args.Agent, curHead)
+		_ = st.SetWakeMode(args.Agent, swarm.WakeWorking, curHead)
+		return &WaitResult{
+			SwarmID:   args.SwarmID,
+			Agent:     args.Agent,
+			Woken:     true,
+			WakeMode:  swarm.WakeWorking,
+			WaitSince: waitSince,
+			Head:      curHead,
+			Messages:  msgs,
+		}, nil
+	}
+
+	// Park member on the board.
+	_ = st.SetWakeMode(args.Agent, wakeMode, waitSince)
+
+	if args.TimeoutSeconds <= 0 {
+		return &WaitResult{
+			SwarmID:   args.SwarmID,
+			Agent:     args.Agent,
+			Woken:     false,
+			Parked:    true,
+			WakeMode:  wakeMode,
+			WaitSince: waitSince,
+			Head:      head,
+		}, nil
+	}
+
+	pollMs := args.PollIntervalMs
+	if pollMs <= 0 {
+		pollMs = 250
+	}
+	deadline := time.NewTimer(time.Duration(args.TimeoutSeconds) * time.Second)
+	defer deadline.Stop()
+	ticker := time.NewTicker(time.Duration(pollMs) * time.Millisecond)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			curHead, _ := st.HeadSeq()
+			return &WaitResult{
+				SwarmID:   args.SwarmID,
+				Agent:     args.Agent,
+				Woken:     false,
+				TimedOut:  true,
+				WakeMode:  wakeMode,
+				WaitSince: waitSince,
+				Head:      curHead,
+			}, ctx.Err()
+		case <-deadline.C:
+			curHead, _ := st.HeadSeq()
+			return &WaitResult{
+				SwarmID:   args.SwarmID,
+				Agent:     args.Agent,
+				Woken:     false,
+				TimedOut:  true,
+				WakeMode:  wakeMode,
+				WaitSince: waitSince,
+				Head:      curHead,
+			}, nil
+		case <-ticker.C:
+			msgs, curHead, triggered, err := checkMessages()
+			if err != nil {
+				return nil, err
+			}
+			if triggered {
+				_ = st.MarkRead(args.Agent, curHead)
+				_ = st.SetWakeMode(args.Agent, swarm.WakeWorking, curHead)
+				return &WaitResult{
+					SwarmID:   args.SwarmID,
+					Agent:     args.Agent,
+					Woken:     true,
+					WakeMode:  swarm.WakeWorking,
+					WaitSince: waitSince,
+					Head:      curHead,
+					Messages:  msgs,
+				}, nil
+			}
+		}
+	}
+}
+
+// Package-level convenience wrappers for CLI subcommands.
+
+func HandleManage(ctx context.Context, dataRoot string, args ManageArgs) (*ManageResult, error) {
+	return NewHandler(dataRoot).HandleManage(ctx, args)
+}
+
+func HandlePlan(ctx context.Context, dataRoot string, args PlanArgs) (*PlanResult, error) {
+	return NewHandler(dataRoot).HandlePlan(ctx, args)
+}
+
+func HandlePost(ctx context.Context, dataRoot string, args PostArgs) (*PostResult, error) {
+	return NewHandler(dataRoot).HandlePost(ctx, args)
+}
+
+func HandleRead(ctx context.Context, dataRoot string, args ReadArgs) (*ReadResult, error) {
+	return NewHandler(dataRoot).HandleRead(ctx, args)
+}
+
+func HandleWait(ctx context.Context, dataRoot string, args WaitArgs) (*WaitResult, error) {
+	return NewHandler(dataRoot).HandleWait(ctx, args)
+}

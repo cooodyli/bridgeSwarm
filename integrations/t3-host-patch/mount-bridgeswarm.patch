@@ -1,0 +1,65 @@
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -116,6 +116,7 @@ import {
+   invalidatePendingSubmit,
+   useComposerSendHeld,
+ } from "./chat/preparingComposerImages";
++import { SwarmLiveStrip, useSwarmLiveState } from "@bridgeswarm/t3-frontend";
+ import { useUsageLimitsPanel } from "./chat/useUsageLimitsPanel";
+ import { useWorktreeSetup } from "./chat/useWorktreeSetup";
+@@ -780,6 +781,10 @@ export default function ChatView(props: ChatViewProps) {
+   const activeProviderThread = serverProjection?.providerThreads.find(
+     (thread) => thread.id === serverProjection.thread.activeProviderThreadId,
+   );
++  const activeAntigravityConversationId =
++    activeProviderThread?.nativeThreadRef?.driver === "antigravity"
++      ? activeProviderThread.nativeThreadRef.nativeId
++      : null;
++  const { summary: swarmLiveSummary } = useSwarmLiveState({
++    nativeId: activeAntigravityConversationId,
++    threadId: activeThread?.id ?? null,
++  });
+@@ -4500,6 +4505,7 @@ export default function ChatView(props: ChatViewProps) {
+                     <div className="relative">
++                      {!embedded ? <SwarmLiveStrip summary={swarmLiveSummary} onOpenPanel={addSwarmSurfaceStable} /> : null}
+                       <ComposerSurface.Shell contextRow={showComposerContextStrip}>
+diff --git a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+--- a/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
++++ b/apps/web/src/components/chat/RightPanelSurfaceContent.tsx
+@@ -14,6 +14,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+ import { lazy, Suspense, useState } from "react";
++import { SwarmPanel } from "@bridgeswarm/t3-frontend";
++import { useRightPanelStore } from "../../rightPanelStore";
+ import { LinkedThreadPane } from "./LinkedThreadPane";
+@@ -409,6 +410,13 @@ function SelectedSurface(props: RightPanelSurfaceContentProps) {
+     case "subagents":
+       return <ThreadSubagentsPanel key={scopedThreadKey(threadRef)} threadRef={threadRef} />;
++    case "swarm":
++      return (
++        <SwarmPanel
++          nativeId={props.swarmConversationId ?? null}
++          threadId={threadRef.threadId}
++          onOpenThread={(threadId) => useRightPanelStore.getState().openThread(threadRef, threadId)}
++        />
++      );
+diff --git a/apps/web/src/components/chat/ThreadDetailsPanel.tsx b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+--- a/apps/web/src/components/chat/ThreadDetailsPanel.tsx
++++ b/apps/web/src/components/chat/ThreadDetailsPanel.tsx
+@@ -27,6 +27,7 @@ import {
+   type ThreadDetailsUsageInput,
+ } from "./ThreadDetailsUsage";
+ import { ThreadDetailsTasks } from "./ThreadDetailsTasks";
++import { SwarmDetailsSection } from "@bridgeswarm/t3-frontend";
+@@ -362,6 +363,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
+             <div className="group/details-items">
+               <ThreadDetailsBlocks order={order} blocks={blocks} />
++              <div className="px-1.5 pb-1.5"><SwarmDetailsSection summary={props.swarmSummary ?? null} onOpenSwarmPanel={props.onOpenSwarmPanel} /></div>
+diff --git a/apps/web/src/components/RightPanelTabs.tsx b/apps/web/src/components/RightPanelTabs.tsx
+--- a/apps/web/src/components/RightPanelTabs.tsx
++++ b/apps/web/src/components/RightPanelTabs.tsx
+@@ -120,6 +120,7 @@ import { PierreEntryIcon } from "./chat/PierreEntryIcon";
++import { SwarmGlyph } from "@bridgeswarm/t3-frontend";
+@@ -797,6 +798,8 @@ function SurfaceIcon({
++    case "swarm":
++      return <SwarmGlyph className="size-4 shrink-0" active={swarmActive === true} />;
