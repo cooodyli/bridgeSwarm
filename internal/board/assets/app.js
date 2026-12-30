@@ -419,6 +419,7 @@
 
     const inline = (raw) => {
       const codeSpans = [];
+      const quotedSpans = [];
       // Escape HTML first for strict XSS safety, then protect inline code spans.
       let s = esc(raw).replace(/`([^`\n]+)`/g, (_, c) => {
         const idx = codeSpans.push(`<code>${c}</code>`) - 1;
@@ -429,8 +430,14 @@
         `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`);
       s = s.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
       s = s.replace(/(^|[^\w*])\*([^*\n]+)\*(?=[^\w*]|$)/g, '$1<em>$2</em>');
-      s = highlightStatusTags(s);
-      s = highlightCitations(highlightMentions(s));
+      // Protect single/double-quoted literal strings from @mention pillification.
+      s = s.replace(/(&#39;[^<\n]*?&#39;|&quot;[^<\n]*?&quot;)/g, (q) => {
+        const idx = quotedSpans.push(q) - 1;
+        return `\u0000QUOTE${idx}\u0000`;
+      });
+      s = highlightMentions(s);
+      s = s.replace(/\u0000QUOTE(\d+)\u0000/g, (_, idx) => quotedSpans[Number(idx)] || '');
+      s = highlightCitations(s);
       s = s.replace(/\u0000CODE(\d+)\u0000/g, (_, idx) => codeSpans[Number(idx)] || '');
       return searchQuery ? applySearchHighlight(s, searchQuery) : s;
     };
@@ -1428,6 +1435,16 @@
     if (m.all) {
       toPills.push('<span class="to-pill is-all" title="Broadcast to all members">@all</span>');
     }
+    let bodyText = targets.length || m.all ? stripLeadingMentions(m.text) : m.text;
+    // Only render [done] / [stall] as a semantic badge when it is the leading status prefix.
+    const leadTag = String(bodyText || '').match(/^\s*(?:\*\*|\*|`|_)?\[(done|stall)\](?:\*\*|\*|`|_)?(?:\s*[:–—-]?\s*|$)/i);
+    if (leadTag) {
+      const kind = leadTag[1].toLowerCase();
+      toPills.push(kind === 'done'
+        ? '<span class="msg-tag msg-tag-done">✓ Done</span>'
+        : '<span class="msg-tag msg-tag-stall">Stall</span>');
+      bodyText = bodyText.slice(leadTag[0].length);
+    }
     const shortClock = Number.isFinite(t) ? clockFormat.format(new Date(t)) : '';
     const groupedMeta = grouped
       ? `<span class="chat-grouped-meta${toPills.length ? '' : ' is-float'}"><button type="button" class="chat-seq-chip" data-seq-ref="${m.seq}" title="${tsTitle}">#${m.seq}</button>${shortClock ? `<time class="ts" datetime="${dt}" title="${tsTitle}">${esc(shortClock)}</time>` : ''}</span>`
@@ -1435,7 +1452,6 @@
     const toRow = toPills.length
       ? `<div class="chat-to-row" aria-label="Addressed to"><span class="chat-to-pills">${toPills.join('')}</span>${groupedMeta}</div>`
       : '';
-    const bodyText = targets.length || m.all ? stripLeadingMentions(m.text) : m.text;
     const floatingMeta = grouped && !toPills.length ? groupedMeta : '';
     return `<article class="${cls}" data-seq="${m.seq}" data-agent="${esc(m.agent)}" data-testid="swarm-message"` +
         ` aria-label="${esc(`${m.agent}${targets.length || m.all ? ' to ' + [...targets, ...(m.all ? ['all'] : [])].join(', ') : ''}, ${fmtClock(t)}`)}">
