@@ -2945,7 +2945,7 @@ mark.search-hl {
   fill: none;
   stroke: rgba(100, 116, 139, 0.45);
   stroke-linecap: round;
-  transition: opacity 150ms ease, stroke 150ms ease, stroke-width 150ms ease;
+  transition: opacity 260ms ease, stroke 260ms ease, stroke-width 260ms ease;
 }
 :root[data-theme="dark"] .ovf-strand {
   stroke: rgba(148, 163, 184, 0.42);
@@ -3009,6 +3009,9 @@ mark.search-hl {
 
 /* Live Handoff Ticker */
 .ov-flow-ticker {
+  min-height: 36px;
+  display: flex;
+  align-items: center;
   border-top: 1px solid var(--sw-border);
   padding: 6px 10px;
   background: color-mix(in srgb, var(--sw-fg) 1.5%, var(--sw-card));
@@ -3067,7 +3070,7 @@ mark.search-hl {
 }
 .ovf-card.is-radial {
   transform: translate(-50%, -50%) scale(1);
-  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease, box-shadow 180ms ease, opacity 220ms ease;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), border-color 280ms ease, box-shadow 280ms ease, opacity 280ms ease;
 }
 .ovf-stage.has-active-focal .ovf-card.is-radial.is-focal {
   transform: translate(-50%, -50%) scale(1.07);

@@ -4620,54 +4620,129 @@
     const cModelPill = cModel ? `<span class="ovf-model-pill" title="${esc(coord.model || cModel)}">${esc(cModel)}</span>` : '';
     const cSubText = cLiveWorking && coord.activity ? coord.activity : (cLiveWorking ? '● Working' : 'Coordinator');
 
-    let cardsHtml = `<div class="${cCls}" style="left:${cx.toFixed(1)}px;top:${cy.toFixed(1)}px;width:${coordW}px;--mc:${esc(cMc)}" data-member="${esc(coord.name)}">` +
-      `${cModelPill}` +
-      `<div class="flow-card-body">` +
-      `${renderBeeAvatar(coord.name, cStatus, { small: true, showProvider: true })}` +
-      `<div class="flow-card-info">` +
-      `<div class="flow-card-top"><span class="flow-name state-name ${cStateCls}">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
-      `<div class="flow-sub"><span class="flow-sub-text">${esc(cSubText)}</span></div>` +
-      `<div class="flow-prog-row"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${cPct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW}</span></div>` +
-      `</div></div>` +
-      `${quickActionsHtml(coord)}` +
-      `</div>`;
-
     const isDense = nW > 10;
-    for (const wm of orderedWorkers) {
-      const pos = nodeCenter.get(wm.name);
-      if (!pos) continue;
-      const st = wm.killed ? 'killed' : (wm.status || 'waiting');
-      const isDone = doneSet.has(wm.name);
-      const isLiveWorking = !replaying && st === 'working';
-      const modelLbl = formatModelLabel(wm.model);
-      const wMc = memberColor(wm.name);
-      const statusText = isLiveWorking
-        ? (wm.activity || '● Working')
-        : (isDone ? '✓ Done' : statusLabel(st));
-      const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
-      const wFocal = replaying ? hot : isLiveWorking;
-      const wStateCls = isLiveWorking ? 'is-working' : (wm.killed ? 'is-killed' : (isDone ? 'is-done' : 'is-waiting'));
-      const cls = ['ovf-card', 'is-worker', 'is-radial', wStateCls, wFocal ? 'is-focal' : '', isDense && !wFocal ? 'is-dense-bg' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
-      const modelPill = modelLbl ? `<span class="ovf-model-pill" title="${esc(wm.model || modelLbl)}">${esc(modelLbl)}</span>` : '';
-      cardsHtml += `<div class="${cls}" style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;width:${workerW}px;--mc:${esc(wMc)}" data-member="${esc(wm.name)}">` +
-        `${modelPill}` +
+    const layoutKey = `${stageW}|${stageH}|${coord.name}|${orderedWorkers.map((w) => w.name).join(',')}|${ovFlow.selected || ''}`;
+    const existingStage = canvas.querySelector('.ovf-stage');
+    const canPatch = Boolean(existingStage && existingStage.dataset.layoutKey === layoutKey);
+
+    if (canPatch) {
+      existingStage.classList.toggle('has-active-focal', hasActiveFocal);
+      const linksG = existingStage.querySelector('.ovf-links');
+      const packetsG = existingStage.querySelector('.ovf-packets');
+      if (linksG) linksG.innerHTML = linksSvg;
+      if (packetsG) {
+        packetsG.innerHTML = packetsSvg;
+        packetsG.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
+      }
+
+      // Patch Coordinator card in-place so CSS scale/opacity/shadow transitions animate smoothly.
+      const coordEl = existingStage.querySelector(`.ovf-card[data-member="${CSS.escape(coord.name)}"]`);
+      if (coordEl) {
+        coordEl.className = cCls;
+        const cntEl = coordEl.querySelector('.flow-count');
+        const cCountStr = String(msgCounts.get(coord.name) || 0);
+        if (cntEl && cntEl.textContent !== cCountStr) cntEl.textContent = cCountStr;
+        const nameEl = coordEl.querySelector('.flow-name');
+        if (nameEl) nameEl.className = `flow-name state-name ${cStateCls}`;
+        const subEl = coordEl.querySelector('.flow-sub-text');
+        if (subEl && subEl.textContent !== cSubText) subEl.textContent = cSubText;
+        const fillEl = coordEl.querySelector('.flow-prog-fill');
+        if (fillEl) fillEl.style.width = `${cPct}%`;
+        const lblEl = coordEl.querySelector('.flow-prog-label');
+        const progStr = `${doneW}/${totalW}`;
+        if (lblEl && lblEl.textContent !== progStr) lblEl.textContent = progStr;
+        const cBeeKey = `${cStatus}|${coord.model || ''}`;
+        if (coordEl.dataset.beeKey !== cBeeKey) {
+          coordEl.dataset.beeKey = cBeeKey;
+          const oldAv = coordEl.querySelector('.chat-av');
+          if (oldAv) oldAv.outerHTML = renderBeeAvatar(coord.name, cStatus, { small: true, showProvider: true });
+        }
+      }
+
+      // Patch every Worker card in-place.
+      for (const wm of orderedWorkers) {
+        const cardEl = existingStage.querySelector(`.ovf-card[data-member="${CSS.escape(wm.name)}"]`);
+        if (!cardEl) continue;
+        const st = wm.killed ? 'killed' : (wm.status || 'waiting');
+        const isDone = doneSet.has(wm.name);
+        const isLiveWorking = !replaying && st === 'working';
+        const statusText = isLiveWorking
+          ? (wm.activity || '● Working')
+          : (isDone ? '✓ Done' : statusLabel(st));
+        const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
+        const wFocal = replaying ? hot : isLiveWorking;
+        const wStateCls = isLiveWorking ? 'is-working' : (wm.killed ? 'is-killed' : (isDone ? 'is-done' : 'is-waiting'));
+        cardEl.className = ['ovf-card', 'is-worker', 'is-radial', wStateCls, wFocal ? 'is-focal' : '', isDense && !wFocal ? 'is-dense-bg' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
+        const cntEl = cardEl.querySelector('.flow-count');
+        const wCountStr = String(msgCounts.get(wm.name) || 0);
+        if (cntEl && cntEl.textContent !== wCountStr) cntEl.textContent = wCountStr;
+        const nameEl = cardEl.querySelector('.flow-name');
+        if (nameEl) nameEl.className = `flow-name state-name ${wStateCls}`;
+        const stEl = cardEl.querySelector('.ovf-st-pill');
+        if (stEl) {
+          stEl.className = `ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : st)}`;
+          if (stEl.textContent !== statusText) stEl.textContent = statusText;
+          if (stEl.title !== statusText) stEl.title = statusText;
+        }
+        const beeStatus = isLiveWorking ? 'working' : st;
+        const wBeeKey = `${beeStatus}|${wm.model || ''}`;
+        if (cardEl.dataset.beeKey !== wBeeKey) {
+          cardEl.dataset.beeKey = wBeeKey;
+          const oldAv = cardEl.querySelector('.chat-av');
+          if (oldAv) oldAv.outerHTML = renderBeeAvatar(wm.name, beeStatus, { small: true, showProvider: true });
+        }
+      }
+      ovFlowApplyFocus();
+    } else {
+      let cardsHtml = `<div class="${cCls}" style="left:${cx.toFixed(1)}px;top:${cy.toFixed(1)}px;width:${coordW}px;--mc:${esc(cMc)}" data-member="${esc(coord.name)}" data-bee-key="${esc(`${cStatus}|${coord.model || ''}`)}">` +
+        `${cModelPill}` +
         `<div class="flow-card-body">` +
-        `${renderBeeAvatar(wm.name, isLiveWorking ? 'working' : st, { small: true, showProvider: true })}` +
+        `${renderBeeAvatar(coord.name, cStatus, { small: true, showProvider: true })}` +
         `<div class="flow-card-info">` +
-        `<div class="flow-card-top"><span class="flow-name state-name ${wStateCls}">@${esc(wm.name)}</span><span class="flow-count">${msgCounts.get(wm.name) || 0}</span></div>` +
-        `<div class="flow-sub"><span class="ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : esc(st))}" title="${esc(statusText)}">${esc(statusText)}</span></div>` +
+        `<div class="flow-card-top"><span class="flow-name state-name ${cStateCls}">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
+        `<div class="flow-sub"><span class="flow-sub-text">${esc(cSubText)}</span></div>` +
+        `<div class="flow-prog-row"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${cPct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW}</span></div>` +
         `</div></div>` +
-        `${quickActionsHtml(wm)}` +
+        `${quickActionsHtml(coord)}` +
         `</div>`;
+
+      for (const wm of orderedWorkers) {
+        const pos = nodeCenter.get(wm.name);
+        if (!pos) continue;
+        const st = wm.killed ? 'killed' : (wm.status || 'waiting');
+        const isDone = doneSet.has(wm.name);
+        const isLiveWorking = !replaying && st === 'working';
+        const modelLbl = formatModelLabel(wm.model);
+        const wMc = memberColor(wm.name);
+        const statusText = isLiveWorking
+          ? (wm.activity || '● Working')
+          : (isDone ? '✓ Done' : statusLabel(st));
+        const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
+        const wFocal = replaying ? hot : isLiveWorking;
+        const wStateCls = isLiveWorking ? 'is-working' : (wm.killed ? 'is-killed' : (isDone ? 'is-done' : 'is-waiting'));
+        const cls = ['ovf-card', 'is-worker', 'is-radial', wStateCls, wFocal ? 'is-focal' : '', isDense && !wFocal ? 'is-dense-bg' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
+        const modelPill = modelLbl ? `<span class="ovf-model-pill" title="${esc(wm.model || modelLbl)}">${esc(modelLbl)}</span>` : '';
+        const beeStatus = isLiveWorking ? 'working' : st;
+        cardsHtml += `<div class="${cls}" style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;width:${workerW}px;--mc:${esc(wMc)}" data-member="${esc(wm.name)}" data-bee-key="${esc(`${beeStatus}|${wm.model || ''}`)}">` +
+          `${modelPill}` +
+          `<div class="flow-card-body">` +
+          `${renderBeeAvatar(wm.name, beeStatus, { small: true, showProvider: true })}` +
+          `<div class="flow-card-info">` +
+          `<div class="flow-card-top"><span class="flow-name state-name ${wStateCls}">@${esc(wm.name)}</span><span class="flow-count">${msgCounts.get(wm.name) || 0}</span></div>` +
+          `<div class="flow-sub"><span class="ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : esc(st))}" title="${esc(statusText)}">${esc(statusText)}</span></div>` +
+          `</div></div>` +
+          `${quickActionsHtml(wm)}` +
+          `</div>`;
+      }
+
+      canvas.innerHTML = `<div class="ovf-stage${hasActiveFocal ? ' has-active-focal' : ''}" data-layout-key="${esc(layoutKey)}" style="width:${stageW}px;height:${stageH}px">` +
+        `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true">${orbitSvg}<g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g></svg>` +
+        `${sectorLabelsHtml}${cardsHtml}` +
+        `</div>`;
+
+      canvas.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
+      ovFlowApplyFocus();
     }
-
-    canvas.innerHTML = `<div class="ovf-stage${hasActiveFocal ? ' has-active-focal' : ''}" style="width:${stageW}px;height:${stageH}px">` +
-      `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true">${orbitSvg}<g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g></svg>` +
-      `${sectorLabelsHtml}${cardsHtml}` +
-      `</div>`;
-
-    canvas.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
-    ovFlowApplyFocus();
 
     // 7. Live Handoff Ticker at bottom of card.
     if (tickerEl) {
