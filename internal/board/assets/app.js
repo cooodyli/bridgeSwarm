@@ -4748,10 +4748,10 @@
     if (wrap) wrap.style.height = `${H}px`;
 
     const nW = orderedWorkers.length;
-    const coordW = 178;
-    const coordH = 72;
-    const workerW = 172;
-    const workerH = 56;
+    const coordW = 184;
+    const coordH = 80;
+    const workerW = 174;
+    const workerH = 58;
 
     const rx = nW <= 2
       ? Math.max(155, Math.min(245, (W - workerW - 64) / 2))

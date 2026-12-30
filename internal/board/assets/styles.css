@@ -2963,29 +2963,31 @@ mark.search-hl {
   flex: none;
 }
 .ovf-st-pill.done { color: var(--sw-success); }
-.ovf-st-pill.working { color: #16a34a; }
+.ovf-st-pill.working { color: #15803d; }
 :root[data-theme="dark"] .ovf-st-pill.working { color: #4ade80; }
 
-/* Alive emerald Working indicator (11px rotating arc spinner + crisp text) */
+/* Calm refined emerald Working indicator (10px rotating arc spinner + 11px text) */
 .ovf-live-working {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
   max-width: 100%;
+  font-size: 11px;
   font-weight: 500;
-  color: #16a34a;
+  line-height: 1.35;
+  color: #15803d;
 }
 :root[data-theme="dark"] .ovf-live-working {
   color: #4ade80;
 }
 .ovf-work-spin {
   flex: none;
-  width: 11px;
-  height: 11px;
+  width: 10px;
+  height: 10px;
   box-sizing: border-box;
   border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, currentColor 24%, transparent);
+  border: 1.6px solid color-mix(in srgb, currentColor 24%, transparent);
   border-top-color: currentColor;
   animation: tk-spin 0.85s linear infinite;
 }
@@ -3249,12 +3251,26 @@ mark.search-hl {
 }
 .ovf-card .flow-card-body {
   align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  overflow: visible;
 }
-.ovf-card .flow-card-body,
-.ovf-card .flow-card-info,
+.ovf-card .flow-card-info {
+  min-width: 0;
+  gap: 4px;
+  overflow: visible;
+}
 .ovf-card .flow-sub {
   min-width: 0;
   overflow: hidden;
+}
+.ovf-card .flow-prog-row {
+  margin-top: 2px;
+  line-height: 1.25;
+  overflow: visible;
+}
+.ovf-card .flow-prog-label {
+  line-height: 1.25;
 }
 .ovf-card .ovf-st-pill {
   display: block;
@@ -3271,6 +3287,8 @@ mark.search-hl {
 }
 .ovf-card.is-coord {
   border-radius: 18px;
+  min-height: 76px;
+  padding: 10px 13px;
   z-index: 60 !important;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.05);
 }
