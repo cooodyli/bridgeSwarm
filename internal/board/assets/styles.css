@@ -3389,8 +3389,28 @@ mark.search-hl {
 }
 .tm-status.done { color: var(--sw-success); }
 
-/* ---- Ensure Board filter toolbar & popover menus never clip ---- */
-#tab-feed .toolbar,
+/* ---- Ensure Board sticky toolbar stays opaque edge-to-edge & popovers never clip ---- */
+.header {
+  z-index: 35;
+  background: var(--sw-bg);
+}
+#tab-feed .toolbar {
+  position: sticky;
+  top: var(--header-h, 0px);
+  z-index: 30;
+  background: var(--sw-bg);
+  overflow: visible;
+  margin-top: -12px;
+  margin-left: calc(var(--inline) * -1);
+  margin-right: calc(var(--inline) * -1);
+  padding: 12px var(--inline);
+  box-shadow: none;
+  clip-path: none;
+}
+#tab-feed .toolbar.stuck {
+  border-bottom: 1px solid var(--sw-line);
+  box-shadow: none;
+}
 #tab-feed #filters,
 #tab-feed .toolbar-row {
   overflow: visible;
