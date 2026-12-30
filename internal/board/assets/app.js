@@ -4501,7 +4501,9 @@
     const cPct = totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
     const cHot = Boolean(current && (coord.name === current.agent || curTargets.has(coord.name)));
     const cLiveWorking = !replaying && cStatus === 'working';
-    const cCls = ['ovf-card', 'is-coord', 'is-radial', cLiveWorking ? 'is-working' : '', cHot ? 'hot' : '', ovFlow.selected === coord.name ? 'selected' : ''].filter(Boolean).join(' ');
+    const hasActiveFocal = Boolean((!replaying && anyWorking) || (replaying && current));
+    const cFocal = replaying ? cHot : cLiveWorking;
+    const cCls = ['ovf-card', 'is-coord', 'is-radial', cLiveWorking ? 'is-working' : '', cFocal ? 'is-focal' : '', cHot ? 'hot' : '', ovFlow.selected === coord.name ? 'selected' : ''].filter(Boolean).join(' ');
 
     let cardsHtml = `<div class="${cCls}" data-member="${esc(coord.name)}" style="left:${cx.toFixed(1)}px;top:${cy.toFixed(1)}px;width:${coordW}px">` +
       `<div class="flow-card-body">` +
@@ -4526,7 +4528,8 @@
         ? (wm.activity || 'Working')
         : (isDone ? '✓ Done' : statusLabel(st));
       const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
-      const cls = ['ovf-card', 'is-worker', 'is-radial', isLiveWorking ? 'is-working' : '', isDone ? 'is-done' : '', st === 'killed' ? 'is-killed' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
+      const wFocal = replaying ? hot : isLiveWorking;
+      const cls = ['ovf-card', 'is-worker', 'is-radial', isLiveWorking ? 'is-working' : '', wFocal ? 'is-focal' : '', isDone ? 'is-done' : '', st === 'killed' ? 'is-killed' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
       cardsHtml += `<div class="${cls}" data-member="${esc(wm.name)}" style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;width:${workerW}px">` +
         `<div class="flow-card-body">` +
         `${renderBeeAvatar(wm.name, isLiveWorking ? 'working' : st, { small: true })}` +
@@ -4539,7 +4542,7 @@
         `</div>`;
     }
 
-    canvas.innerHTML = `<div class="ovf-stage" style="width:${stageW}px;height:${stageH}px">` +
+    canvas.innerHTML = `<div class="ovf-stage${hasActiveFocal ? ' has-active-focal' : ''}" style="width:${stageW}px;height:${stageH}px">` +
       `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true">${orbitSvg}<g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g></svg>` +
       `${sectorLabelsHtml}${cardsHtml}` +
       `</div>`;

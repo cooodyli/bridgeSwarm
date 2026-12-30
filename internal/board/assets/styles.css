@@ -2941,7 +2941,27 @@ mark.search-hl {
   white-space: nowrap;
 }
 .ovf-card.is-radial {
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -50%) scale(1);
+  transition: transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms ease, box-shadow 180ms ease, opacity 220ms ease;
+}
+.ovf-stage.has-active-focal .ovf-card.is-radial.is-focal {
+  transform: translate(-50%, -50%) scale(1.07);
+  z-index: 3;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sw-primary) 20%, transparent), 0 6px 18px rgba(0, 0, 0, 0.10);
+}
+:root[data-theme="dark"] .ovf-stage.has-active-focal .ovf-card.is-radial.is-focal {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sw-primary) 26%, transparent), 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+.ovf-stage.has-active-focal:not(.has-focus) .ovf-card.is-radial:not(.is-focal):not(.selected):not(:hover) {
+  transform: translate(-50%, -50%) scale(0.96);
+  opacity: 0.84;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ovf-card.is-radial { transition: none; }
+  .ovf-stage.has-active-focal .ovf-card.is-radial.is-focal,
+  .ovf-stage.has-active-focal:not(.has-focus) .ovf-card.is-radial:not(.is-focal) {
+    transform: translate(-50%, -50%) scale(1);
+  }
 }
 .ovf-card .flow-name {
   font-size: 13px;
