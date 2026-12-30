@@ -79,6 +79,7 @@
     // published) the pane falls back to the Board until the user picks a tab.
     tab: 'feed',
     tabChosen: false,
+    tasksFilter: 'all',
     graphView: 'flow',
     flowCompletedExpanded: false,
     autoPlayedSwarm: null,
@@ -656,6 +657,7 @@
     $('empty').classList.toggle('hidden', view !== 'empty');
     // The Overview graph lays out against its rendered width, so redo it once visible.
     if (view === 'board' && state.snap && state.tab === 'members') renderMembers();
+    if (view === 'board' && state.snap && state.tab === 'tasks') renderTasks();
     if (view === 'board' && state.snap && state.tab === 'overview') renderOverview();
     if (view !== 'board') frameTeardown();
     syncWatchdog();
@@ -945,6 +947,7 @@
       updateJump();
     }
     if (state.tab === 'overview') renderOverview();
+    if (state.tab === 'tasks') renderTasks();
     if (state.tab === 'members') renderMembers();
   }
 
@@ -1156,6 +1159,7 @@
     renderFeed(newSet);
     if (state.tab === 'overview') renderOverview();
     else renderOverviewChrome();
+    if (state.tab === 'tasks') renderTasks();
     if (state.tab === 'members') renderMembers();
     if (rawOn() && state.tab === 'raw') renderRaw();
     settleParkedHistory(true);
@@ -1198,6 +1202,11 @@
     if ($('swarm-meta').innerHTML !== '') $('swarm-meta').innerHTML = '';
     $('tab-count-feed').textContent = s.head ? String(s.head) : '';
     $('tab-count-members').textContent = visibleTeam.length ? String(visibleTeam.length) : '';
+    const tasksSummary = computeTasksData(s);
+    const tcEl = $('tab-count-tasks');
+    if (tcEl) {
+      tcEl.textContent = tasksSummary.total > 0 ? `${tasksSummary.done}/${tasksSummary.total}` : '';
+    }
   }
 
   function renderAgents() {
@@ -1778,6 +1787,235 @@
   function updateJump() {
     const show = state.tab === 'feed' && state.view === 'board' && !nearBottom() && document.body.scrollHeight > window.innerHeight * 1.5;
     $('jump-latest').classList.toggle('hidden', !show);
+  }
+
+  function computeTasksData(s) {
+    if (!s) return { items: [], groups: [], total: 0, done: 0, active: 0, waiting: 0 };
+    const allMembers = members();
+    const byName = new Map(allMembers.map((m) => [m.name, m]));
+    const allMsgs = s.messages || [];
+    const doneSet = workerDoneSet(allMsgs);
+    const planTasks = (s.plan && typeof s.plan.tasks === 'object' && s.plan.tasks) ? s.plan.tasks : {};
+    const planThreads = Array.isArray(s.plan?.threads) ? s.plan.threads : [];
+
+    const cleanSnippet = (raw, maxLen) => {
+      let txt = stripLeadingMentions(raw || '')
+        .replace(/^\s*(?:\*\*|\*|`|_)?\[(done|stall)\](?:\*\*|\*|`|_)?(?:\s*[:–—-]?\s*|$)/i, '')
+        .replace(/```[\s\S]*?```/g, '[code]')
+        .replace(/[`*_#>-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (txt.length > maxLen) txt = txt.slice(0, maxLen - 1).trimEnd() + '…';
+      return txt;
+    };
+
+    // Latest non-control post, latest [done] post, and first brief per agent.
+    const latestByAgent = new Map();
+    const donePostByAgent = new Map();
+    const briefByAgent = new Map();
+    for (let i = allMsgs.length - 1; i >= 0; i--) {
+      const msg = allMsgs[i];
+      if (!msg || isControl(msg)) continue;
+      if (!latestByAgent.has(msg.agent)) {
+        latestByAgent.set(msg.agent, { seq: msg.seq, text: cleanSnippet(msg.text, 220) });
+      }
+      if (!donePostByAgent.has(msg.agent) && /\[done\]/i.test(msg.text || '')) {
+        donePostByAgent.set(msg.agent, { seq: msg.seq, text: cleanSnippet(msg.text, 240) });
+      }
+    }
+    for (const msg of allMsgs) {
+      if (!msg || isControl(msg)) continue;
+      const m = (msg.text || '').match(/^@([a-z0-9][a-z0-9_-]*)\b([\s\S]*)/i);
+      if (m && !briefByAgent.has(m[1])) {
+        const firstLine = (m[2] || '').replace(/^[\s,:–—-]+/, '').split(/\n/)[0].trim();
+        if (firstLine) briefByAgent.set(m[1], cleanSnippet(firstLine, 140));
+      }
+    }
+
+    // Collect ordered unique task worker names from plan.threads -> plan.tasks -> roster workers.
+    const orderedNames = [];
+    const seen = new Set();
+    const addName = (n) => {
+      if (!n || typeof n !== 'string' || seen.has(n)) return;
+      const mem = byName.get(n);
+      if (mem && (mem.role === 'coordinator' || mem.name === 'coordinator' || isRoleWorker(mem))) return;
+      if (!mem && !planTasks[n]) return;
+      seen.add(n);
+      orderedNames.push(n);
+    };
+    for (const th of planThreads) {
+      if (Array.isArray(th?.tasks)) th.tasks.forEach(addName);
+    }
+    Object.keys(planTasks).forEach(addName);
+    for (const m of allMembers) addName(m.name);
+
+    const itemsByName = new Map();
+    const items = orderedNames.map((name) => {
+      const m = byName.get(name) || null;
+      const isKilled = Boolean(m?.killed);
+      const isWorking = !isKilled && m?.status === 'working';
+      const isDone = !isWorking && (doneSet.has(name) || isKilled);
+      const status = isWorking ? 'active' : (isDone ? 'done' : 'waiting');
+      const title = (typeof planTasks[name] === 'string' && planTasks[name].trim())
+        ? planTasks[name].trim()
+        : (briefByAgent.get(name) || `Assigned to @${name}`);
+      const last = latestByAgent.get(name);
+      const donePost = donePostByAgent.get(name);
+      const excerpt = (isWorking && m?.activity)
+        ? m.activity
+        : (isDone && donePost?.text ? donePost.text : (last?.text || ''));
+      const lastSeq = (isDone && donePost?.seq) || Number(m?.lastPostSeq) || last?.seq || 0;
+      const item = { name, title, status, member: m, isWorking, isDone, isKilled, excerpt, lastSeq };
+      itemsByName.set(name, item);
+      return item;
+    });
+
+    const groups = [];
+    const placed = new Set();
+    for (const th of planThreads) {
+      if (!th || !th.title || !Array.isArray(th.tasks)) continue;
+      const gItems = [];
+      for (const n of th.tasks) {
+        const it = itemsByName.get(n);
+        if (it && !placed.has(n)) {
+          placed.add(n);
+          gItems.push(it);
+        }
+      }
+      if (gItems.length) {
+        groups.push({
+          id: th.id || th.title,
+          title: th.title,
+          goal: typeof th.goal === 'string' ? th.goal.trim() : '',
+          items: gItems,
+        });
+      }
+    }
+    const leftovers = items.filter((it) => !placed.has(it.name));
+    if (leftovers.length) {
+      groups.push({
+        id: '__other',
+        title: groups.length ? 'Other tasks' : 'Swarm tasks',
+        goal: '',
+        items: leftovers,
+      });
+    }
+
+    let done = 0;
+    let active = 0;
+    let waiting = 0;
+    for (const it of items) {
+      if (it.status === 'active') active++;
+      else if (it.status === 'done') done++;
+      else waiting++;
+    }
+    return { items, groups, total: items.length, done, active, waiting };
+  }
+
+  function renderTasks() {
+    const container = $('tasks-view');
+    const s = state.snap;
+    if (!container || !s) return;
+    const data = computeTasksData(s);
+    if (!data.total) {
+      container.innerHTML = '<div class="team-empty">No tasks yet.</div>';
+      return;
+    }
+
+    const filter = state.tasksFilter || 'all';
+    const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
+
+    const ICON_OPEN_THREAD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5v11M5 6.5h2.5M5 9.5h2.5"/></svg>';
+    const ICON_VIEW_BOARD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3 2v-2h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M5 6.8h6M5 9.2h4"/></svg>';
+    const ICON_CHECK = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5"/></svg>';
+
+    const filters = [
+      { key: 'all', label: 'All', count: data.total },
+      { key: 'active', label: 'Active', count: data.active },
+      { key: 'done', label: 'Done', count: data.done },
+      { key: 'waiting', label: 'Waiting', count: data.waiting },
+    ];
+
+    const headerHtml = `<div class="tk-head" data-testid="tasks-header">
+      <div class="tk-head-top">
+        <div class="tk-summary">
+          <span class="tk-summary-title">${data.done} of ${data.total} tasks done</span>
+          <div class="tk-prog-wrap">
+            <div class="flow-prog-track"><div class="flow-prog-fill" style="width:${pct}%"></div></div>
+            <span class="tk-prog-pct">${pct}%</span>
+          </div>
+        </div>
+        <div class="tk-filters" role="group" aria-label="Filter tasks">
+          ${filters.map((f) => `<button type="button" class="tk-filter-pill ${filter === f.key ? 'active' : ''}" data-tasks-filter="${f.key}" aria-pressed="${filter === f.key}">${f.label}<span class="tk-filter-n">${f.count}</span></button>`).join('')}
+        </div>
+      </div>
+    </div>`;
+
+    const matchesFilter = (it) => filter === 'all' || it.status === filter;
+
+    const renderRow = (it) => {
+      const m = it.member;
+      const beeStatus = it.isKilled ? 'killed' : (it.isWorking ? 'working' : 'waiting');
+      const mc = memberColor(it.name);
+      const stIcon = it.status === 'active'
+        ? '<span class="tk-st-ico is-active" title="Active" aria-label="Active"><span class="tk-spinner"></span></span>'
+        : (it.status === 'done'
+            ? `<span class="tk-st-ico is-done" title="Done" aria-label="Done">${ICON_CHECK}</span>`
+            : '<span class="tk-st-ico is-waiting" title="Waiting" aria-label="Waiting"><span class="tk-dot"></span></span>');
+
+      const canOpen = Boolean(m?.conversation_id && m.local !== false && canOpenConversation());
+      const openBtn = canOpen
+        ? `<button type="button" class="mt-icon-btn" data-open-thread="${esc(m.conversation_id)}" title="Open Thread" aria-label="Open Thread">${ICON_OPEN_THREAD}</button>`
+        : '';
+      const boardBtn = `<button type="button" class="mt-icon-btn" data-view-board="${esc(it.name)}" title="View in Board" aria-label="View in Board">${ICON_VIEW_BOARD}</button>`;
+      const seqBtn = it.lastSeq > 0
+        ? `<button type="button" class="tk-seq-btn" data-go-seq="${it.lastSeq}" title="Jump to #${it.lastSeq} on Board">#${it.lastSeq}</button>`
+        : '';
+
+      return `<div class="tk-row is-${it.status}" style="--mc:${esc(mc)}" data-task-member="${esc(it.name)}" data-testid="task-row">
+        ${stIcon}
+        <div class="tk-row-main">
+          <div class="tk-row-top">
+            <span class="tk-title">${esc(it.title)}</span>
+            <span class="tk-member-pill" title="@${esc(it.name)}">
+              ${renderBeeAvatar(it.name, beeStatus, { small: true, showProvider: true })}
+              <span class="tk-member-name">@${esc(it.name)}</span>
+            </span>
+          </div>
+          ${it.excerpt ? `<div class="tk-excerpt">${esc(it.excerpt)}</div>` : ''}
+        </div>
+        <div class="tk-row-actions">
+          ${seqBtn}
+          ${openBtn}
+          ${boardBtn}
+        </div>
+      </div>`;
+    };
+
+    const groupsHtml = data.groups.map((g) => {
+      const visible = g.items.filter(matchesFilter);
+      if (!visible.length) return '';
+      const gTotal = g.items.length;
+      const gDone = g.items.filter((it) => it.status === 'done').length;
+      const gPct = gTotal > 0 ? Math.round((gDone / gTotal) * 100) : 0;
+      return `<section class="tk-group" data-testid="task-group">
+        <div class="tk-group-head">
+          <div class="tk-group-titles">
+            <h3 class="tk-group-title">${esc(g.title)}</h3>
+            ${g.goal ? `<p class="tk-group-goal">${esc(g.goal)}</p>` : ''}
+          </div>
+          <div class="tk-group-prog">
+            <div class="flow-prog-track"><div class="flow-prog-fill" style="width:${gPct}%"></div></div>
+            <span class="tk-group-count">${gDone}/${gTotal}</span>
+          </div>
+        </div>
+        <div class="tk-list" role="list">
+          ${visible.map(renderRow).join('')}
+        </div>
+      </section>`;
+    }).filter(Boolean).join('');
+
+    container.innerHTML = headerHtml + (groupsHtml || `<div class="tk-empty">No ${esc(filter)} tasks.</div>`);
   }
 
   function renderMembers() {
@@ -4279,16 +4517,25 @@
     };
   }
 
+  // Persistent reference to #ov-flow-card so hive.js DOM rebuilds (e.g. toggling
+  // expand/collapse on "tasks done") can never lose it.
+  const ovFlowCardEl = $('ov-flow-card');
+
   function mountOverviewFlowBelowGoal() {
-    const card = $('ov-flow-card');
+    const card = ovFlowCardEl || $('ov-flow-card');
     const tabOv = $('tab-overview');
     const plain = $('ov-plain');
     const status = $('ov-status');
     if (!card || !tabOv) return;
-    const goalEl = plain && !plain.classList.contains('hidden') ? plain.querySelector('.o2-goal') : null;
+    const plainVisible = plain && !plain.classList.contains('hidden');
+    const goalEl = plainVisible ? plain.querySelector('.o2-goal') : null;
     if (goalEl) {
       if (goalEl.nextElementSibling !== card) {
         goalEl.insertAdjacentElement('afterend', card);
+      }
+    } else if (plainVisible) {
+      if (plain.firstElementChild !== card) {
+        plain.insertAdjacentElement('afterbegin', card);
       }
     } else if (status && status.nextElementSibling !== card) {
       status.insertAdjacentElement('afterend', card);
@@ -4296,7 +4543,7 @@
   }
 
   function renderOverviewFlow() {
-    const card = $('ov-flow-card');
+    const card = ovFlowCardEl || $('ov-flow-card');
     const canvas = $('ov-flow-canvas');
     const pulseEl = $('ov-flow-pulse');
     const tickerEl = $('ov-flow-ticker');
@@ -4673,7 +4920,14 @@
     const cMc = memberColor(coord.name);
     const cStateCls = cLiveWorking ? 'is-working' : (coord.killed ? 'is-killed' : 'is-waiting');
     const cCls = ['ovf-card', 'is-coord', 'is-radial', cStateCls, cFocal ? 'is-focal' : '', cHot ? 'hot' : '', ovFlow.selected === coord.name ? 'selected' : ''].filter(Boolean).join(' ');
-    const cModelPill = cModel ? `<span class="ovf-model-pill" title="${esc(coord.model || cModel)}">${esc(cModel)}</span>` : '';
+    const renderOvfModelLabel = (model, driver) => {
+      const lbl = formatModelLabel(model);
+      if (!lbl) return '';
+      const info = classifyProvider(model, driver);
+      const ico = providerIconSvg(info.cls, 11);
+      return `<span class="ovf-model-pill" title="${esc(model || lbl)}">${ico}<span class="ovf-model-txt">${esc(lbl)}</span></span>`;
+    };
+    const cModelPill = renderOvfModelLabel(coord.model, coord.driver);
     const cSubText = cLiveWorking && coord.activity ? coord.activity : (cLiveWorking ? '● Working' : 'Coordinator');
 
     const isDense = nW > 10;
@@ -4779,7 +5033,7 @@
         const wFocal = replaying ? hot : isLiveWorking;
         const wStateCls = isLiveWorking ? 'is-working' : (wm.killed ? 'is-killed' : (isDone ? 'is-done' : 'is-waiting'));
         const cls = ['ovf-card', 'is-worker', 'is-radial', wStateCls, wFocal ? 'is-focal' : '', isDense && !wFocal ? 'is-dense-bg' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
-        const modelPill = modelLbl ? `<span class="ovf-model-pill" title="${esc(wm.model || modelLbl)}">${esc(modelLbl)}</span>` : '';
+        const modelPill = renderOvfModelLabel(wm.model, wm.driver);
         const beeStatus = isLiveWorking ? 'working' : st;
         cardsHtml += `<div class="${cls}" style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;width:${workerW}px;--mc:${esc(wMc)}" data-member="${esc(wm.name)}" data-bee-key="${esc(`${beeStatus}|${wm.model || ''}`)}">` +
           `${modelPill}` +
@@ -4849,7 +5103,7 @@
       $('ov-frame').classList.add('hidden');
       // Safely park #ov-flow-card outside #ov-plain before hive.js re-renders #ov-plain,
       // then mountOverviewFlowBelowGoal() places it cleanly right below .o2-goal.
-      const flowCard = $('ov-flow-card');
+      const flowCard = ovFlowCardEl || $('ov-flow-card');
       if (flowCard && $('ov-plain').contains(flowCard)) {
         $('ov-status').insertAdjacentElement('afterend', flowCard);
       }
@@ -4859,7 +5113,6 @@
       renderOverviewFlow();
       return;
     }
-    renderOverviewFlow();
     const reason = plainReason();
     const plain = prefs.plain || !!reason;
     label.classList.remove('hidden');
@@ -4879,8 +5132,14 @@
     $('tab-overview').classList.toggle('clean', plain);
     if (plain) {
       frameTeardown();
+      const flowCard = ovFlowCardEl || $('ov-flow-card');
+      if (flowCard && $('ov-plain').contains(flowCard)) {
+        $('ov-status').insertAdjacentElement('afterend', flowCard);
+      }
       window.SwarmHive.update(s, $('ov-plain'), { view: 'overview' });
+      renderOverviewFlow();
     } else {
+      renderOverviewFlow();
       frameSync();
     }
   }
@@ -5417,9 +5676,30 @@
       });
     }).observe(ovFlowWrap);
   }
+  // Keep #ov-flow-card persistently mounted below .o2-goal whenever hive.js
+  // rebuilds #ov-plain (e.g. clicking expand/collapse on "tasks done" or threads).
+  const ovPlainObserverTarget = $('ov-plain');
+  if (ovPlainObserverTarget && ovFlowCardEl) {
+    let ovFlowReattachScheduled = false;
+    new MutationObserver(() => {
+      if (ovPlainObserverTarget.classList.contains('hidden')) return;
+      const goalEl = ovPlainObserverTarget.querySelector('.o2-goal');
+      const misplaced = !ovFlowCardEl.isConnected ||
+        (goalEl ? goalEl.nextElementSibling !== ovFlowCardEl : ovPlainObserverTarget.firstElementChild !== ovFlowCardEl);
+      if (!misplaced || ovFlowReattachScheduled) return;
+      ovFlowReattachScheduled = true;
+      queueMicrotask(() => {
+        ovFlowReattachScheduled = false;
+        if (!ovPlainObserverTarget.classList.contains('hidden') && state.snap) {
+          mountOverviewFlowBelowGoal();
+          if (state.tab === 'overview') renderOverviewFlow();
+        }
+      });
+    }).observe(ovPlainObserverTarget, { childList: true });
+  }
 
   // ---------- events ----------
-  const TABS = ['overview', 'feed', 'members', 'raw'];
+  const TABS = ['overview', 'tasks', 'feed', 'members', 'raw'];
   // byUser: an explicit choice, which stops the Overview/Board auto-pick.
   function selectTab(rawTab, focus = false, byUser = false) {
     const tab = normalizeTab(rawTab);
@@ -5433,6 +5713,7 @@
     });
     document.querySelectorAll('.tab-body').forEach((x) => x.classList.toggle('active', x.id === `tab-${tab}`));
     state.tab = tab;
+    if (state.snap && tab === 'tasks') renderTasks();
     if (state.snap && tab === 'members') renderMembers();
     if (state.snap && tab === 'overview') renderOverview();
     if (state.snap && tab === 'raw') renderRaw();
@@ -5679,6 +5960,42 @@
       applyGraphHighlight(state.selectedMember);
     }
   });
+  $('tasks-view')?.addEventListener('click', (e) => {
+    const filterBtn = e.target.closest('[data-tasks-filter]');
+    if (filterBtn) {
+      const next = filterBtn.dataset.tasksFilter || 'all';
+      if (state.tasksFilter !== next) {
+        state.tasksFilter = next;
+        if (state.snap) renderTasks();
+      }
+      return;
+    }
+    const seqBtn = e.target.closest('[data-go-seq]');
+    if (seqBtn) {
+      e.stopPropagation();
+      goToPost(Number(seqBtn.dataset.goSeq));
+      return;
+    }
+    const openBtn = e.target.closest('[data-open-thread]');
+    if (openBtn) {
+      e.stopPropagation();
+      openConversation(openBtn.dataset.openThread);
+      return;
+    }
+    const boardBtn = e.target.closest('[data-view-board]');
+    if (boardBtn) {
+      e.stopPropagation();
+      const target = boardBtn.dataset.viewBoard;
+      const sel = $('f-agent');
+      if (sel && target) {
+        sel.value = target;
+        syncCustomSelect('f-agent');
+      }
+      selectTab('feed', false, true);
+      if (state.snap) renderFeed();
+      return;
+    }
+  });
   $('members')?.addEventListener('click', (e) => {
     const openBtn = e.target.closest('[data-open-thread]');
     if (openBtn) {
@@ -5904,6 +6221,7 @@
   setInterval(() => {
     if (isHidden() || !state.snap || state.view !== 'board') return;
     renderMeta();
+    if (state.tab === 'tasks') renderTasks();
     if (state.tab === 'members') renderMembers();
     if (state.tab === 'overview') renderOverviewChrome();
   }, 5000);

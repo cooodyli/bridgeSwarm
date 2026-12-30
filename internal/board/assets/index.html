@@ -44,6 +44,7 @@
       <div id="swarm-meta" class="meta hidden" data-testid="swarm-meta"></div>
       <nav class="tabs" role="tablist" aria-label="Swarm views" data-testid="swarm-tabs">
         <button type="button" role="tab" id="tabbtn-overview" aria-controls="tab-overview" aria-selected="false" tabindex="-1" data-tab="overview" class="tab hidden" data-testid="swarm-tab-overview">Overview<span id="tab-badge-overview" class="tab-badge hidden" data-testid="swarm-tab-badge-overview"></span></button>
+        <button type="button" role="tab" id="tabbtn-tasks" aria-controls="tab-tasks" aria-selected="false" tabindex="-1" data-tab="tasks" class="tab" data-testid="swarm-tab-tasks">Tasks<span id="tab-count-tasks" class="tab-count" data-testid="swarm-tab-count-tasks"></span></button>
         <button type="button" role="tab" id="tabbtn-feed" aria-controls="tab-feed" aria-selected="true" data-tab="feed" class="tab active" data-testid="swarm-tab-feed">Board<span id="tab-count-feed" class="tab-count" data-testid="swarm-tab-count-feed"></span></button>
         <button type="button" role="tab" id="tabbtn-members" aria-controls="tab-members" aria-selected="false" tabindex="-1" data-tab="members" class="tab" data-testid="swarm-tab-members">Members<span id="tab-count-members" class="tab-count" data-testid="swarm-tab-count-members"></span></button>
         <button type="button" role="tab" id="tabbtn-raw" aria-controls="tab-raw" aria-selected="false" tabindex="-1" data-tab="raw" class="tab hidden" data-testid="swarm-tab-raw">Raw</button>
@@ -89,6 +90,11 @@
           </div>
           <div id="ov-ack" class="ov-ack hidden" data-testid="swarm-overview-ack"></div>
         </footer>
+      </section>
+
+      <!-- Tasks -->
+      <section id="tab-tasks" class="tab-body tasks-tab" role="tabpanel" aria-labelledby="tabbtn-tasks" data-testid="swarm-tasks-tab">
+        <div id="tasks-view" class="tasks-view" data-testid="swarm-tasks"></div>
       </section>
 
       <!-- Board -->
