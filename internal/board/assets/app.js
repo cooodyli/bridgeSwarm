@@ -2061,7 +2061,7 @@
       const isWorking = status === 'working';
       const isDone = !isRoot && doneSet.has(m.name);
       const mc = memberColor(m.name);
-      const pendant = renderModelPendant(m.model, m.driver, { omitIcon: true });
+      const pendant = renderModelPendant(m.model, m.driver);
       const roleTag = isRoot
         ? '<span class="chat-role-tag is-lead">Lead</span>'
         : (m.role === 'monitor' || m.role === 'narrator'
@@ -2088,34 +2088,39 @@
         ? `<div class="mt-row-2"><div class="mt-root-prog"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${pct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW} done</span></div></div>`
         : (taskDesc ? `<div class="mt-row-2"><span class="mt-task-line" title="${esc(taskDesc)}">${esc(taskDesc)}</span></div>` : '');
 
-      // Line 3: Latest 1-line excerpt + quiet right-aligned #last_seq & muted unread.
+      // Line 3: Latest 1-line excerpt.
       const last = latestExcerpt.get(m.name);
       const lastSeq = Number(m.lastPostSeq) || last?.seq || 0;
       const excerptText = (isWorking && m.activity)
         ? m.activity
         : (last?.text || '');
+      const line3Html = excerptText
+        ? `<div class="mt-row-3"><span class="mt-excerpt-line" title="${esc(excerptText)}">${esc(excerptText)}</span></div>`
+        : '';
+
+      // Footer row: Model pill with authentic Provider SVG icon (left) + quiet unread & #last_seq (right).
       const seqHtml = lastSeq > 0 ? `<span class="mt-meta-seq">#${lastSeq}</span>` : '';
       const unreadHtml = m.unread > 0 && !m.killed
         ? `<span class="mt-meta-unread">${m.unread} unread</span>`
         : '';
-      const line3Html = (excerptText || seqHtml || unreadHtml)
-        ? `<div class="mt-row-3"><span class="mt-excerpt-line" title="${esc(excerptText)}">${esc(excerptText)}</span><span class="mt-row-3-meta">${unreadHtml}${seqHtml}</span></div>`
+      const footerHtml = (pendant || seqHtml || unreadHtml)
+        ? `<div class="mt-footer"><div class="mt-footer-model">${pendant}</div><span class="mt-row-3-meta">${unreadHtml}${seqHtml}</span></div>`
         : '';
 
-      return `<div class="tm-card mt-card ${isRoot ? 'mt-root-card' : ''} ${stateCls}" style="--mc:${esc(mc)}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
+      return `<div class="tm-card mt-card ${isRoot ? 'mt-root-card mt-coord' : ''} ${stateCls}" style="--mc:${esc(mc)}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
         ${renderBeeAvatar(m.name, status, { large: true, showProvider: true })}
         <div class="mt-body">
           <div class="mt-row-1">
             <div class="mt-id-group">
               <span class="tm-name state-name ${stateCls}">@${esc(m.name)}</span>
               ${roleTag}
-              ${pendant}
               ${statusPill}
             </div>
             <div class="mt-icon-actions">${openBtn}${boardBtn}</div>
           </div>
           ${line2Html}
           ${line3Html}
+          ${footerHtml}
         </div>
       </div>`;
     };
@@ -5677,12 +5682,14 @@
     }).observe(ovFlowWrap);
   }
   // Keep #ov-flow-card persistently mounted below .o2-goal whenever hive.js
-  // rebuilds #ov-plain (e.g. clicking expand/collapse on "tasks done" or threads).
+  // rebuilds #ov-plain or its inner .o2 wrapper (e.g. clicking expand/collapse
+  // on "tasks done" or any Threads item).
   const ovPlainObserverTarget = $('ov-plain');
   if (ovPlainObserverTarget && ovFlowCardEl) {
+    let ovFlowReattaching = false;
     let ovFlowReattachScheduled = false;
     new MutationObserver(() => {
-      if (ovPlainObserverTarget.classList.contains('hidden')) return;
+      if (ovFlowReattaching || !ovFlowCardEl || ovPlainObserverTarget.classList.contains('hidden')) return;
       const goalEl = ovPlainObserverTarget.querySelector('.o2-goal');
       const misplaced = !ovFlowCardEl.isConnected ||
         (goalEl ? goalEl.nextElementSibling !== ovFlowCardEl : ovPlainObserverTarget.firstElementChild !== ovFlowCardEl);
@@ -5690,12 +5697,17 @@
       ovFlowReattachScheduled = true;
       queueMicrotask(() => {
         ovFlowReattachScheduled = false;
-        if (!ovPlainObserverTarget.classList.contains('hidden') && state.snap) {
+        if (ovPlainObserverTarget.classList.contains('hidden') || !state.snap) return;
+        ovFlowReattaching = true;
+        try {
+          ovFlowCardEl.classList.remove('hidden');
           mountOverviewFlowBelowGoal();
           if (state.tab === 'overview') renderOverviewFlow();
+        } finally {
+          ovFlowReattaching = false;
         }
       });
-    }).observe(ovPlainObserverTarget, { childList: true });
+    }).observe(ovPlainObserverTarget, { childList: true, subtree: true });
   }
 
   // ---------- events ----------

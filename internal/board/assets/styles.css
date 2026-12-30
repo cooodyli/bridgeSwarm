@@ -3155,6 +3155,9 @@ mark.search-hl {
   z-index: 12;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.03);
 }
+.ovf-card .flow-card-body {
+  align-items: flex-start;
+}
 .ovf-card .flow-card-body,
 .ovf-card .flow-card-info,
 .ovf-card .flow-sub {
@@ -3176,7 +3179,7 @@ mark.search-hl {
 }
 .ovf-card.is-coord {
   border-radius: 18px;
-  z-index: 50 !important;
+  z-index: 60 !important;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.05);
 }
 :root[data-theme="dark"] .ovf-card.is-coord {
@@ -3247,6 +3250,9 @@ mark.search-hl {
 }
 .mt-root-wrap {
   position: relative;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 .mt-root-card {
   border-radius: 14px;
@@ -3257,7 +3263,29 @@ mark.search-hl {
   align-items: center;
   gap: 8px;
   margin-top: 3px;
-  max-width: 240px;
+  width: 100%;
+  max-width: 260px;
+  min-width: 0;
+}
+.mt-root-prog .flow-prog-track {
+  flex: 1 1 120px;
+  min-width: 88px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--sw-line);
+  overflow: hidden;
+}
+.mt-root-prog .flow-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--sw-success);
+}
+.mt-root-prog .flow-prog-label {
+  flex: none;
+  font-family: var(--sw-mono);
+  font-size: 11px;
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
 }
 .mt-branches {
   position: relative;
@@ -3294,6 +3322,10 @@ mark.search-hl {
   pointer-events: none;
 }
 .mt-card {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
   display: flex;
   align-items: flex-start;
   gap: 13px;
@@ -3301,12 +3333,40 @@ mark.search-hl {
   border-radius: 12px;
   cursor: default;
 }
+.members-tree,
+.mt-branches,
+.mt-branch-item {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
 .mt-body {
   display: flex;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
   flex: 1 1 auto;
+}
+.mt-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 3px;
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--sw-line) 65%, transparent);
+}
+.mt-footer-model {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+}
+.mt-footer-model .model-pendant {
+  max-width: 100%;
+  min-width: 0;
 }
 .mt-row-1 {
   display: flex;
