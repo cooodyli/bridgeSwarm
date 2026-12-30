@@ -1497,12 +1497,10 @@
       ? '<div class="chat-av-col" aria-hidden="true"></div>'
       : `<div class="chat-av-col">${renderBeeAvatar(m.agent, status, { showProvider: true })}</div>`;
     const pendant = mem ? renderModelPendant(mem.model, mem.driver) : '';
-    // Only show subtle Lead/Monitor/Narrator tag; omit redundant "worker" badge.
-    const roleTag = isCoord
-      ? '<span class="chat-role-tag is-lead">Lead</span>'
-      : (role === 'monitor' || role === 'narrator'
-          ? `<span class="chat-role-tag">${esc(role)}</span>`
-          : '');
+    // Only show subtle Monitor/Narrator tag; omit redundant "Lead" / "worker" badges.
+    const roleTag = (role === 'monitor' || role === 'narrator')
+      ? `<span class="chat-role-tag">${esc(role)}</span>`
+      : '';
     const head = grouped ? '' : `<header class="msg-head chat-head">
             <span class="msg-who chat-who">
               <button type="button" class="msg-author chat-author" data-mention-filter="${esc(m.agent)}" ${onRoster ? `title="Filter by ${esc(m.agent)}"` : 'title="Not on the roster"'}>${esc(m.agent)}</button>
@@ -2133,6 +2131,9 @@
       const isDone = !isRoot && doneSet.has(m.name);
       const stateCls = isWorking ? 'is-working' : (m.killed ? 'killed' : (isDone ? 'is-done' : 'is-waiting'));
       const statusLabelText = isWorking ? 'Working' : (m.killed ? 'Stopped' : (isDone ? '✓ Done' : 'Waiting'));
+      const statusLabelHtml = isWorking
+        ? '<span class="ovf-work-spin" aria-hidden="true"></span><span>Working</span>'
+        : statusLabelText;
       const statusPillCls = isWorking ? 'mt-st is-working' : (m.killed ? 'mt-st is-killed' : (isDone ? 'mt-st is-done' : 'mt-st is-waiting'));
       const taskDesc = typeof planTasks[m.name] === 'string' ? planTasks[m.name].trim() : '';
       const last = latestExcerpt.get(m.name);
@@ -2140,7 +2141,7 @@
       const excerptText = (isWorking && m.activity) ? m.activity : (last?.text || '');
       const unread = m.unread > 0 && !m.killed ? m.unread : 0;
       const beeKey = `${status}|${m.model || ''}`;
-      return { m, isRoot, status, isWorking, isDone, stateCls, statusLabelText, statusPillCls, taskDesc, lastSeq, excerptText, unread, beeKey };
+      return { m, isRoot, status, isWorking, isDone, stateCls, statusLabelText, statusLabelHtml, statusPillCls, taskDesc, lastSeq, excerptText, unread, beeKey };
     };
 
     const allCardModels = [];
@@ -2175,7 +2176,7 @@
           const stEl = el.querySelector('.mt-st');
           if (stEl) {
             if (stEl.className !== c.statusPillCls) stEl.className = c.statusPillCls;
-            if (stEl.textContent !== c.statusLabelText) stEl.textContent = c.statusLabelText;
+            if (stEl.innerHTML !== c.statusLabelHtml) stEl.innerHTML = c.statusLabelHtml;
           }
           if (c.isRoot && totalW > 0) {
             const fillEl = el.querySelector('.flow-prog-fill');
@@ -2227,12 +2228,10 @@
       const c = cardModelOf(m, isRoot);
       const mc = memberColor(m.name);
       const pendant = renderModelPendant(m.model, m.driver);
-      const roleTag = isRoot
-        ? '<span class="chat-role-tag is-lead">Lead</span>'
-        : (m.role === 'monitor' || m.role === 'narrator'
-            ? `<span class="chat-role-tag">${esc(m.role)}</span>`
-            : '');
-      const statusPill = `<span class="${c.statusPillCls}">${c.statusLabelText}</span>`;
+      const roleTag = (m.role === 'monitor' || m.role === 'narrator')
+        ? `<span class="chat-role-tag">${esc(m.role)}</span>`
+        : '';
+      const statusPill = `<span class="${c.statusPillCls}">${c.statusLabelHtml}</span>`;
 
       const canOpen = Boolean(m.conversation_id && m.local !== false && canOpenConversation());
       const openBtn = canOpen
