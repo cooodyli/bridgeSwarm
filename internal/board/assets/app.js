@@ -4183,6 +4183,39 @@
     });
   }
 
+  function ovfQuadArc(a, b, bend = 0.14) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const curve = Math.min(44, Math.max(12, dist * bend));
+    const mx = (a.x + b.x) / 2 - (dy / dist) * curve;
+    const my = (a.y + b.y) / 2 + (dx / dist) * curve;
+    // Point on quadratic bezier at t=0.5 for exact frequency badge placement.
+    const bx = 0.25 * a.x + 0.5 * mx + 0.25 * b.x;
+    const by = 0.25 * a.y + 0.5 * my + 0.25 * b.y;
+    return {
+      d: `M${a.x.toFixed(1)},${a.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`,
+      bx,
+      by,
+    };
+  }
+
+  function mountOverviewFlowBelowGoal() {
+    const card = $('ov-flow-card');
+    const tabOv = $('tab-overview');
+    const plain = $('ov-plain');
+    const status = $('ov-status');
+    if (!card || !tabOv) return;
+    const goalEl = plain && !plain.classList.contains('hidden') ? plain.querySelector('.o2-goal') : null;
+    if (goalEl) {
+      if (goalEl.nextElementSibling !== card) {
+        goalEl.insertAdjacentElement('afterend', card);
+      }
+    } else if (status && status.nextElementSibling !== card) {
+      status.insertAdjacentElement('afterend', card);
+    }
+  }
+
   function renderOverviewFlow() {
     const card = $('ov-flow-card');
     const canvas = $('ov-flow-canvas');
@@ -4197,6 +4230,7 @@
       return;
     }
     card.classList.remove('hidden');
+    mountOverviewFlowBelowGoal();
 
     const all = graphMsgs();
     const replaying = ovFlow.replayIdx !== null;
@@ -4219,24 +4253,28 @@
       repBtn.disabled = !all.length;
     }
 
-    // Separate coordinator and workers (include active role workers only if they posted).
+    // Separate coordinator (exact center) and workers (360° surrounding orbit).
     const coord = allMembers.find((m) => m.role === 'coordinator' || m.name === 'coordinator') || allMembers[0];
     const workers = allMembers.filter((m) => m !== coord && (!isRoleWorker(m) || (m.posts || 0) > 0));
 
     const workingW = workers.filter((m) => !m.killed && m.status === 'working').length;
+    const coordWorking = !coord.killed && coord.status === 'working';
+    const anyWorking = workingW > 0 || coordWorking;
     const waitingW = workers.filter((m) => !m.killed && m.status !== 'working').length;
     const doneW = workers.filter((m) => doneSet.has(m.name) || m.killed).length;
     const totalW = workers.length;
     const sysAlerts = Array.isArray(s.systemAttention) ? s.systemAttention.length : 0;
 
-    // 1. Situation Header pulse (<2s health).
+    // 1. Live Situation Header pulse (<2s health).
     if (pulseEl) {
       let pulseHtml = '';
       if (replaying) {
         pulseHtml = `<span class="ov-pulse-dot working"></span><span class="ov-pulse-main">Replaying ${upto} of ${all.length}</span>`;
-      } else if (workingW > 0) {
-        pulseHtml = `<span class="ov-pulse-dot working"></span><span class="ov-pulse-main">${workingW} working</span>` +
-          (waitingW > 0 ? `<span class="ov-pulse-sep">·</span><span class="ov-pulse-muted">${waitingW} waiting</span>` : '');
+      } else if (anyWorking) {
+        const wCount = workingW + (coordWorking ? 1 : 0);
+        pulseHtml = `<span class="ov-pulse-dot working is-live"></span><span class="ov-pulse-main">${wCount} working</span>` +
+          (waitingW > 0 ? `<span class="ov-pulse-sep">·</span><span class="ov-pulse-muted">${waitingW} waiting</span>` : '') +
+          (totalW > 0 ? `<span class="ov-pulse-sep">·</span><span class="ov-pulse-muted">${doneW}/${totalW} done</span>` : '');
       } else if (totalW > 0 && doneW >= totalW) {
         pulseHtml = `<span class="ov-pulse-check">✓</span><span class="ov-pulse-main">Mission complete</span>` +
           `<span class="ov-pulse-sep">·</span><span class="ov-pulse-muted">${doneW}/${totalW} done</span>`;
@@ -4250,17 +4288,14 @@
       pulseEl.innerHTML = pulseHtml;
     }
 
-    // 2. Count per-member messages and directed @mention edges.
+    // 2. Count per-member messages and omnidirectional directed @mention edges.
     const msgCounts = new Map();
-    const directedCounts = new Map(); // "from>to" -> count
     const pairTotals = new Map(); // "a|b" -> { a, b, ab, ba, total }
     for (const m of shownMsgs) {
       msgCounts.set(m.agent, (msgCounts.get(m.agent) || 0) + 1);
       const { direct } = targetsOf(m, false);
       for (const to of direct) {
         if (to === m.agent) continue;
-        const dk = `${m.agent}>${to}`;
-        directedCounts.set(dk, (directedCounts.get(dk) || 0) + 1);
         const a = m.agent < to ? m.agent : to;
         const b = m.agent < to ? to : m.agent;
         const pk = `${a}|${b}`;
@@ -4278,177 +4313,161 @@
     }
     const isCurEdge = (from, to) => Boolean(current && current.agent === from && curTargets.has(to));
 
-    // 3. Organize workers into lightweight plan.threads groups (or single clean column).
+    // 3. Order workers by plan.threads angular sectors so workstream peers sit adjacent on the 360° ring.
     const workerByName = new Map(workers.map((m) => [m.name, m]));
     const planThreads = Array.isArray(s.plan?.threads) ? s.plan.threads : [];
-    const groups = [];
+    const orderedWorkers = [];
+    const sectors = [];
     const placed = new Set();
     for (const th of planThreads) {
-      const list = [];
+      const startIdx = orderedWorkers.length;
       for (const taskName of th.tasks || []) {
         const wm = workerByName.get(taskName);
         if (wm && !placed.has(wm.name)) {
           placed.add(wm.name);
-          list.push(wm);
+          orderedWorkers.push(wm);
         }
       }
-      if (list.length) {
-        groups.push({ id: th.id || th.title, title: th.title || th.id || 'Workstream', members: list });
+      if (orderedWorkers.length > startIdx) {
+        sectors.push({ title: th.title || th.id || '', start: startIdx, end: orderedWorkers.length - 1 });
       }
     }
-    const leftovers = workers.filter((m) => !placed.has(m.name));
-    if (leftovers.length) {
-      groups.push({ id: '__general__', title: groups.length ? 'Other' : '', members: leftovers });
+    for (const wm of workers) {
+      if (!placed.has(wm.name)) {
+        placed.add(wm.name);
+        orderedWorkers.push(wm);
+      }
     }
 
-    // 4. Compute clean left-to-right coordinates with generous padding on all 4 sides.
+    // 4. Compute 360° omnidirectional coordinates with Coordinator at exact center (cx, cy).
     const wrap = $('ov-flow-wrap');
     const availW = Math.max((wrap?.clientWidth || 0) - 2, 320);
-    const coordW = 204;
-    const coordH = 82;
-    const workerW = 228;
-    const workerH = 62;
-    const selectedExtraH = 26;
-    const cardGap = 10;
-    const groupPadX = 10;
-    const groupPadTop = 24;
-    const groupPadBot = 10;
-    const groupGap = 12;
-    const padX = 24;
-    const padY = 20;
+    const nW = orderedWorkers.length;
+    const coordW = 192;
+    const coordH = 76;
+    const workerW = 196;
+    const workerH = 58;
+    const padX = 34;
+    const padY = 36;
 
-    // Peer-to-peer arcs between workers sit cleanly on the right margin.
-    const peerPairs = [...pairTotals.values()].filter((p) => p.a !== coord.name && p.b !== coord.name && workerByName.has(p.a) && workerByName.has(p.b));
-    const peerMargin = peerPairs.length ? Math.min(96, 48 + peerPairs.length * 10) : 10;
-    const hasGroups = groups.some((g) => g.title);
-    const groupW = workerW + (hasGroups ? groupPadX * 2 : 0);
-    const gapX = Math.max(72, Math.min(132, availW - coordW - groupW - peerMargin - padX * 2));
-    const contentW = coordW + gapX + groupW + peerMargin;
-    const stageW = contentW + padX * 2;
+    const rx = nW <= 2 ? 215 : Math.max(225, Math.min(315, 170 + nW * 18));
+    const ry = nW <= 2 ? 130 : Math.max(165, Math.min(248, 120 + nW * 15));
+    const stageW = Math.round((rx + workerW / 2 + padX) * 2);
+    const stageH = Math.round((ry + workerH / 2 + padY) * 2);
+    const cx = stageW / 2;
+    const cy = stageH / 2;
 
-    const coordX = padX;
-    const groupX = coordX + coordW + gapX;
-    const workerX = groupX + (hasGroups ? groupPadX : 0);
+    const nodeCenter = new Map();
+    nodeCenter.set(coord.name, { x: cx, y: cy });
+    const workerAngles = new Map();
+    orderedWorkers.forEach((wm, idx) => {
+      const angle = nW === 2
+        ? (idx === 0 ? -Math.PI : 0) // clean horizontal left/right symmetry for 2 workers
+        : -Math.PI / 2 + (2 * Math.PI * idx) / Math.max(1, nW);
+      workerAngles.set(wm.name, angle);
+      nodeCenter.set(wm.name, {
+        x: cx + rx * Math.cos(angle),
+        y: cy + ry * Math.sin(angle),
+      });
+    });
 
-    let cursorY = padY;
-    const groupBoxes = [];
-    const workerPos = new Map();
-    for (const grp of groups) {
-      const gTop = cursorY;
-      if (grp.title) cursorY += groupPadTop;
-      for (let i = 0; i < grp.members.length; i++) {
-        const wm = grp.members[i];
-        const h = workerH + (ovFlow.selected === wm.name ? selectedExtraH : 0);
-        workerPos.set(wm.name, {
-          x: workerX,
-          y: cursorY,
-          w: workerW,
-          h,
-          inX: workerX,
-          inY: cursorY + h / 2,
-          outX: workerX + workerW,
-          outY: cursorY + h / 2,
-        });
-        cursorY += h + (i < grp.members.length - 1 ? cardGap : 0);
-      }
-      if (grp.title) {
-        cursorY += groupPadBot;
-        groupBoxes.push({ ...grp, x: groupX, y: gTop, w: groupW, h: cursorY - gTop });
-      }
-      cursorY += groupGap;
-    }
-    const stageH = Math.max(220, cursorY - groupGap + padY);
-    const coordActH = coordH + (ovFlow.selected === coord.name ? selectedExtraH : 0);
-    const coordY = Math.max(padY, Math.round((stageH - coordActH) / 2));
-    const coordPortX = coordX + coordW;
-    const coordPortY = coordY + coordActH / 2;
-
-    // Auto-fit into available width with generous padding (zero clipping).
-    const fitScale = Math.max(0.5, Math.min(1, (availW - 8) / stageW));
+    // Auto-fit cleanly inside availW with generous padding on all 4 sides (zero clipping).
+    const fitScale = Math.max(0.46, Math.min(1, (availW - 12) / stageW));
     const fitTx = Math.max(4, Math.round((availW - stageW * fitScale) / 2));
     ovFlow.autoFit = { scale: fitScale, tx: fitTx, ty: 0 };
     if (!ovFlow.userTransformed) ovFlowFit();
     if (wrap) {
-      wrap.style.height = `${Math.max(220, Math.min(460, Math.ceil(stageH * fitScale) + 14))}px`;
+      wrap.style.height = `${Math.max(250, Math.min(480, Math.ceil(stageH * fitScale) + 16))}px`;
     }
 
     const maxEdgeCount = Math.max(1, ...[...pairTotals.values()].map((p) => p.total));
     const animateCur = Boolean(current && current.seq !== ovFlow.animatedSeq);
     ovFlow.animatedSeq = current ? current.seq : null;
 
-    // 5. Build SVG cables + frequency micro-badges + drifting signal packet.
+    // 5. Build SVG hairline orbit guide, omnidirectional arcs, frequency badges & live/replay packets.
+    const orbitSvg = `<ellipse class="ovf-orbit" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"/>`;
+    let sectorLabelsHtml = '';
+    if (sectors.length && nW >= 3) {
+      for (const sec of sectors) {
+        const a0 = -Math.PI / 2 + (2 * Math.PI * sec.start) / nW;
+        const a1 = -Math.PI / 2 + (2 * Math.PI * sec.end) / nW;
+        const mid = (a0 + a1) / 2;
+        const lx = cx + (rx + workerW * 0.42 + 12) * Math.cos(mid);
+        const ly = cy + (ry + workerH * 0.56 + 10) * Math.sin(mid);
+        sectorLabelsHtml += `<span class="ovf-sector-label" style="left:${lx.toFixed(1)}px;top:${ly.toFixed(1)}px">${esc(sec.title)}</span>`;
+      }
+    }
+
     let linksSvg = '';
     let packetsSvg = '';
     let pidSeq = 0;
 
-    const addPacket = (pathId) => {
-      packetsSvg += `<rect class="flow-packet" x="-2.2" y="-2.2" width="4.4" height="4.4" rx="1.2">` +
-        `<animateMotion class="dot-anim" dur="0.9s" begin="indefinite" fill="freeze"><mpath href="#${pathId}"/></animateMotion></rect>`;
+    const addPacket = (pathId, continuous = false) => {
+      const attrs = continuous
+        ? 'dur="1.8s" repeatCount="indefinite"'
+        : 'dur="0.9s" begin="indefinite" fill="freeze"';
+      const cls = continuous ? 'flow-packet is-live-pulse dot-anim' : 'flow-packet dot-anim';
+      packetsSvg += `<circle class="${cls}" r="${continuous ? 2.6 : 3.2}"><animateMotion ${attrs}><mpath href="#${pathId}"/></animateMotion></circle>`;
     };
 
-    // Left: Coordinator <-> Worker S-curves.
-    for (const wm of workers) {
-      const wp = workerPos.get(wm.name);
-      if (!wp) continue;
+    // Radial Coordinator <-> Worker omnidirectional spokes.
+    for (const wm of orderedWorkers) {
+      const a = nodeCenter.get(coord.name);
+      const b = nodeCenter.get(wm.name);
+      if (!a || !b) continue;
       const pk = coord.name < wm.name ? `${coord.name}|${wm.name}` : `${wm.name}|${coord.name}`;
       const pair = pairTotals.get(pk);
       const count = pair ? pair.total : 0;
       const fwdCur = isCurEdge(coord.name, wm.name);
       const revCur = isCurEdge(wm.name, coord.name);
       const activeCur = fwdCur || revCur;
-      const x1 = revCur ? wp.inX : coordPortX;
-      const y1 = revCur ? wp.inY : coordPortY;
-      const x2 = revCur ? coordPortX : wp.inX;
-      const y2 = revCur ? coordPortY : wp.inY;
+      const isLiveWorking = !replaying && !wm.killed && wm.status === 'working';
+      const p1 = revCur ? b : a;
+      const p2 = revCur ? a : b;
       const sw = count > 0 ? (1.1 + (2.0 * count) / maxEdgeCount).toFixed(2) : '1.10';
-      const pid = activeCur ? `ovf-act-${++pidSeq}` : '';
-      const dMain = flowSCurve(x1, y1, x2, y2, 0);
-      const dSub = flowSCurve(x1, y1, x2, y2, 2.8);
-      const mx = (coordPortX + wp.inX) / 2;
-      const my = (coordPortY + wp.inY) / 2;
+      const pid = (activeCur || isLiveWorking) ? `ovf-rad-${++pidSeq}` : '';
+      const arc = ovfQuadArc(p1, p2, 0.08);
       const badge = count > 0
-        ? `<g class="ovf-freq"><rect x="${(mx - 13).toFixed(1)}" y="${(my - 8).toFixed(1)}" width="26" height="16" rx="8"/><text x="${mx.toFixed(1)}" y="${(my + 3.5).toFixed(1)}" text-anchor="middle">×${count}</text></g>`
+        ? `<g class="ovf-freq"><rect x="${(arc.bx - 13).toFixed(1)}" y="${(arc.by - 8).toFixed(1)}" width="26" height="16" rx="8"/><text x="${arc.bx.toFixed(1)}" y="${(arc.by + 3.5).toFixed(1)}" text-anchor="middle">×${count}</text></g>`
         : '';
-      const cls = ['ovf-link-group', 'is-backbone', count > 0 ? 'has-traffic' : '', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
+      const cls = ['ovf-link-group', 'is-backbone', count > 0 ? 'has-traffic' : '', isLiveWorking ? 'is-live-working' : '', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
       linksSvg += `<g class="${cls}" data-from="${esc(coord.name)}" data-to="${esc(wm.name)}">` +
-        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${dMain}" style="--sw:${sw}"/>` +
-        `<path class="ovf-strand sub" d="${dSub}"/>${badge}</g>`;
-      if (pid && animateCur) addPacket(pid);
+        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${arc.d}" style="--sw:${sw}"/>${badge}</g>`;
+      if (pid && activeCur && animateCur) addPacket(pid, false);
+      else if (pid && isLiveWorking) addPacket(pid, true);
     }
 
-    // Right: Worker <-> Worker bidirectional peer arcs (hidden in calm default unless active, hovered/selected, or All links ON).
+    // Omnidirectional Worker <-> Worker peer arcs.
+    const peerPairs = [...pairTotals.values()].filter((p) => p.a !== coord.name && p.b !== coord.name && nodeCenter.has(p.a) && nodeCenter.has(p.b));
     peerPairs.sort((a, b) => b.total - a.total);
-    peerPairs.forEach((p, idx) => {
-      const pa = workerPos.get(p.a);
-      const pb = workerPos.get(p.b);
-      if (!pa || !pb) return;
+    for (const p of peerPairs) {
+      const ca = nodeCenter.get(p.a);
+      const cb = nodeCenter.get(p.b);
       const fwdCur = isCurEdge(p.a, p.b);
       const revCur = isCurEdge(p.b, p.a);
       const activeCur = fwdCur || revCur;
-      const yStart = revCur ? pb.outY : pa.outY;
-      const yEnd = revCur ? pa.outY : pb.outY;
-      const bulge = 32 + (idx % 4) * 14;
-      const sw = (1.1 + (2.1 * p.total) / maxEdgeCount).toFixed(2);
+      const p1 = revCur ? cb : ca;
+      const p2 = revCur ? ca : cb;
+      // Curve gently away from center so peer chords never cross directly over Coordinator.
+      const midX = (p1.x + p2.x) / 2;
+      const midY = (p1.y + p2.y) / 2;
+      const vx = midX - cx;
+      const vy = midY - cy;
+      const vLen = Math.hypot(vx, vy) || 1;
+      const push = 38;
+      const ctrlX = midX + (vx / vLen) * push;
+      const ctrlY = midY + (vy / vLen) * push;
+      const d = `M${p1.x.toFixed(1)},${p1.y.toFixed(1)} Q${ctrlX.toFixed(1)},${ctrlY.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+      const bx = 0.25 * p1.x + 0.5 * ctrlX + 0.25 * p2.x;
+      const by = 0.25 * p1.y + 0.5 * ctrlY + 0.25 * p2.y;
+      const sw = (1.15 + (2.1 * p.total) / maxEdgeCount).toFixed(2);
       const pid = activeCur ? `ovf-peer-${++pidSeq}` : '';
-      const d1 = flowPeerCurve(pa.outX, yStart, yEnd, bulge, 0);
-      const d2 = flowPeerCurve(pa.outX, yStart, yEnd, bulge, 2.6);
-      const bx = pa.outX + bulge * 0.76;
-      const by = (yStart + yEnd) / 2;
       const badge = `<g class="ovf-freq"><rect x="${(bx - 13).toFixed(1)}" y="${(by - 8).toFixed(1)}" width="26" height="16" rx="8"/><text x="${bx.toFixed(1)}" y="${(by + 3.5).toFixed(1)}" text-anchor="middle">×${p.total}</text></g>`;
       const cls = ['ovf-link-group', 'is-peer', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
       linksSvg += `<g class="${cls}" data-from="${esc(p.a)}" data-to="${esc(p.b)}">` +
-        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${d1}" style="--sw:${sw}"/>` +
-        `<path class="ovf-strand sub" d="${d2}"/>${badge}</g>`;
-      if (pid && animateCur) addPacket(pid);
-    });
-
-    // 6. Workstream hairline group frames.
-    const groupsHtml = groupBoxes.map((gb) => {
-      const gDone = gb.members.filter((m) => doneSet.has(m.name) || m.killed).length;
-      return `<div class="ovf-group" style="left:${gb.x}px;top:${gb.y}px;width:${gb.w}px;height:${gb.h}px">` +
-        `<div class="ovf-group-head"><span class="ovf-group-title">${esc(gb.title)}</span><span class="ovf-group-count">${gDone}/${gb.members.length}</span></div>` +
-        `</div>`;
-    }).join('');
+        `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${d}" style="--sw:${sw}"/>${badge}</g>`;
+      if (pid && animateCur) addPacket(pid, false);
+    }
 
     // Inline quick actions when a card is locked/selected.
     const quickActionsHtml = (m) => {
@@ -4460,62 +4479,60 @@
       return `<div class="ovf-card-actions">${openBtn}<button type="button" class="ovf-act-btn" data-ovf-board="${esc(m.name)}">Board</button></div>`;
     };
 
-    // 7. Coordinator & Worker cards with original AGY pixel-art bees + authentic Provider SVGs.
+    // 6. Center Coordinator Hub Card + 360° Worker Cards (live-state-driven).
     const cStatus = coord.killed ? 'killed' : (coord.status || 'waiting');
     const cProv = classifyProvider(coord.model, coord.driver);
     const cModel = formatModelLabel(coord.model) || 'Coordinator';
     const cPct = totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
     const cHot = Boolean(current && (coord.name === current.agent || curTargets.has(coord.name)));
-    const cCls = ['ovf-card', 'is-coord', cHot ? 'hot' : '', ovFlow.selected === coord.name ? 'selected' : ''].filter(Boolean).join(' ');
+    const cLiveWorking = !replaying && cStatus === 'working';
+    const cCls = ['ovf-card', 'is-coord', 'is-radial', cLiveWorking ? 'is-working' : '', cHot ? 'hot' : '', ovFlow.selected === coord.name ? 'selected' : ''].filter(Boolean).join(' ');
 
-    let cardsHtml = `<div class="${cCls}" data-member="${esc(coord.name)}" style="left:${coordX}px;top:${coordY}px;width:${coordW}px;min-height:${coordH}px">` +
+    let cardsHtml = `<div class="${cCls}" data-member="${esc(coord.name)}" style="left:${cx.toFixed(1)}px;top:${cy.toFixed(1)}px;width:${coordW}px">` +
       `<div class="flow-card-body">` +
       `${renderBeeAvatar(coord.name, cStatus, { small: true })}` +
       `<div class="flow-card-info">` +
       `<div class="flow-card-top"><span class="flow-name">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
-      `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(cProv.cls, 12)}</span><span class="flow-sub-text">${esc(cModel)}</span></div>` +
+      `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(cProv.cls, 12)}</span><span class="flow-sub-text">${esc(cLiveWorking && coord.activity ? coord.activity : cModel)}</span></div>` +
       `<div class="flow-prog-row"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${cPct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW}</span></div>` +
       `</div></div>` +
       `${quickActionsHtml(coord)}` +
-      `<span class="flow-port out" aria-hidden="true"></span>` +
       `</div>`;
 
-    for (const wm of workers) {
-      const wp = workerPos.get(wm.name);
-      if (!wp) continue;
+    for (const wm of orderedWorkers) {
+      const pos = nodeCenter.get(wm.name);
+      if (!pos) continue;
       const st = wm.killed ? 'killed' : (wm.status || 'waiting');
       const isDone = doneSet.has(wm.name);
+      const isLiveWorking = !replaying && st === 'working';
       const prov = classifyProvider(wm.model, wm.driver);
       const modelLbl = formatModelLabel(wm.model);
-      const statusText = st === 'working' && wm.activity
-        ? wm.activity
-        : (isDone ? '✓ Done' : (st === 'working' ? 'Working' : statusLabel(st)));
+      const liveText = isLiveWorking
+        ? (wm.activity || 'Working')
+        : (isDone ? '✓ Done' : statusLabel(st));
       const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
-      const hasPeer = peerPairs.some((p) => p.a === wm.name || p.b === wm.name);
-      const cls = ['ovf-card', 'is-worker', st === 'working' ? 'is-working' : '', isDone ? 'is-done' : '', st === 'killed' ? 'is-killed' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
-      cardsHtml += `<div class="${cls}" data-member="${esc(wm.name)}" style="left:${wp.x}px;top:${wp.y}px;width:${wp.w}px;min-height:${workerH}px">` +
-        `<span class="flow-port in" aria-hidden="true"></span>` +
+      const cls = ['ovf-card', 'is-worker', 'is-radial', isLiveWorking ? 'is-working' : '', isDone ? 'is-done' : '', st === 'killed' ? 'is-killed' : '', hot ? 'hot' : '', ovFlow.selected === wm.name ? 'selected' : ''].filter(Boolean).join(' ');
+      cardsHtml += `<div class="${cls}" data-member="${esc(wm.name)}" style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;width:${workerW}px">` +
         `<div class="flow-card-body">` +
-        `${renderBeeAvatar(wm.name, st, { small: true })}` +
+        `${renderBeeAvatar(wm.name, isLiveWorking ? 'working' : st, { small: true })}` +
         `<div class="flow-card-info">` +
         `<div class="flow-card-top"><span class="flow-name">@${esc(wm.name)}</span><span class="flow-count">${msgCounts.get(wm.name) || 0}</span></div>` +
-        `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(prov.cls, 12)}</span><span class="flow-sub-text">${esc(modelLbl || statusText)}</span>` +
-        `${modelLbl ? `<span class="ovf-st-pill ${isDone ? 'done' : esc(st)}">${esc(statusText)}</span>` : ''}</div>` +
+        `<div class="flow-sub"><span class="flow-prov-icon">${providerIconSvg(prov.cls, 12)}</span><span class="flow-sub-text" title="${esc(isLiveWorking && wm.activity ? wm.activity : modelLbl)}">${esc(isLiveWorking && wm.activity ? wm.activity : (modelLbl || liveText))}</span>` +
+        `${(modelLbl && !(isLiveWorking && wm.activity)) ? `<span class="ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : esc(st))}">${isLiveWorking ? '● Working' : esc(liveText)}</span>` : ''}</div>` +
         `</div></div>` +
         `${quickActionsHtml(wm)}` +
-        `${hasPeer ? '<span class="flow-port peer" aria-hidden="true"></span>' : ''}` +
         `</div>`;
     }
 
     canvas.innerHTML = `<div class="ovf-stage" style="width:${stageW}px;height:${stageH}px">` +
-      `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true"><g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g></svg>` +
-      `${groupsHtml}${cardsHtml}` +
+      `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true">${orbitSvg}<g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g></svg>` +
+      `${sectorLabelsHtml}${cardsHtml}` +
       `</div>`;
 
     canvas.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
     ovFlowApplyFocus();
 
-    // 8. Live Handoff Ticker at bottom of card.
+    // 7. Live Handoff Ticker at bottom of card.
     if (tickerEl) {
       if (current) {
         const changed = ovFlow.lastTickerSeq !== current.seq;
@@ -4555,19 +4572,24 @@
     if (!s) return;
     ov.model = overviewOn() && s.view?.json ? sanitizeView(s.view.json, s) : null;
     renderOverviewChrome();
-    renderOverviewFlow();
     const label = $('ov-label');
     if (!ov.model) {
       frameTeardown();
       label.classList.add('hidden');
       $('ov-frame').classList.add('hidden');
-      // No narrator notes yet: hive.js still draws the Overview from the
-      // board and roster.
+      // Safely park #ov-flow-card outside #ov-plain before hive.js re-renders #ov-plain,
+      // then mountOverviewFlowBelowGoal() places it cleanly right below .o2-goal.
+      const flowCard = $('ov-flow-card');
+      if (flowCard && $('ov-plain').contains(flowCard)) {
+        $('ov-status').insertAdjacentElement('afterend', flowCard);
+      }
       $('ov-plain').classList.remove('hidden');
       $('tab-overview').classList.add('clean');
       window.SwarmHive.update(s, $('ov-plain'), { view: 'overview' });
+      renderOverviewFlow();
       return;
     }
+    renderOverviewFlow();
     const reason = plainReason();
     const plain = prefs.plain || !!reason;
     label.classList.remove('hidden');
