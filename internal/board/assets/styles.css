@@ -3131,8 +3131,25 @@ mark.search-hl {
 .ovf-card {
   border-radius: 16px;
   padding: 10px 13px;
+  overflow: visible;
   z-index: 12;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.03);
+}
+.ovf-card .flow-card-body,
+.ovf-card .flow-card-info,
+.ovf-card .flow-sub {
+  min-width: 0;
+  overflow: hidden;
+}
+.ovf-card .ovf-st-pill {
+  display: block;
+  margin-left: 0;
+  min-width: 0;
+  max-width: 100%;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 :root[data-theme="dark"] .ovf-card {
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), 0 6px 16px rgba(0, 0, 0, 0.18);
