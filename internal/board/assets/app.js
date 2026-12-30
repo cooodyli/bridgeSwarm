@@ -4339,46 +4339,71 @@
       }
     }
 
-    // 4. Compute 360° omnidirectional coordinates with Coordinator at exact center (cx, cy).
+    // 4. Compute dynamic 360° elliptical layout dead-centered at (W/2, H/2) at crisp 1.0x scale whenever space permits.
     const wrap = $('ov-flow-wrap');
-    const availW = Math.max((wrap?.clientWidth || 0) - 2, 320);
-    const nW = orderedWorkers.length;
-    const coordW = 192;
-    const coordH = 76;
-    const workerW = 196;
-    const workerH = 58;
-    const padX = 34;
-    const padY = 36;
+    const W = wrap ? wrap.clientWidth : 0;
+    if (W < 80) {
+      // Tab is currently hidden (0px width); ResizeObserver will render as soon as it becomes visible.
+      return;
+    }
+    const H = Math.max(420, Math.min(490, Math.round(W * 0.56)));
+    if (wrap) wrap.style.height = `${H}px`;
 
-    const rx = nW <= 2 ? 215 : Math.max(225, Math.min(315, 170 + nW * 18));
-    const ry = nW <= 2 ? 130 : Math.max(165, Math.min(248, 120 + nW * 15));
-    const stageW = Math.round((rx + workerW / 2 + padX) * 2);
-    const stageH = Math.round((ry + workerH / 2 + padY) * 2);
+    const nW = orderedWorkers.length;
+    const coordW = 168;
+    const coordH = 68;
+    const workerW = 164;
+    const workerH = 54;
+
+    const rx = nW <= 2
+      ? Math.max(150, Math.min(240, (W - workerW - 64) / 2))
+      : Math.max(168, Math.min(310, (W - workerW - 64) / 2));
+    const ry = nW <= 2
+      ? Math.max(110, Math.min(150, (H - workerH - 56) / 2))
+      : Math.max(132, Math.min(185, (H - workerH - 56) / 2));
+
+    const stageW = Math.max(W, Math.ceil((rx + workerW / 2 + 28) * 2));
+    const stageH = Math.max(H, Math.ceil((ry + workerH / 2 + 28) * 2));
     const cx = stageW / 2;
     const cy = stageH / 2;
 
     const nodeCenter = new Map();
     nodeCenter.set(coord.name, { x: cx, y: cy });
-    const workerAngles = new Map();
     orderedWorkers.forEach((wm, idx) => {
       const angle = nW === 2
-        ? (idx === 0 ? -Math.PI : 0) // clean horizontal left/right symmetry for 2 workers
+        ? (idx === 0 ? -Math.PI : 0)
         : -Math.PI / 2 + (2 * Math.PI * idx) / Math.max(1, nW);
-      workerAngles.set(wm.name, angle);
       nodeCenter.set(wm.name, {
         x: cx + rx * Math.cos(angle),
         y: cy + ry * Math.sin(angle),
       });
     });
 
-    // Auto-fit cleanly inside availW with generous padding on all 4 sides (zero clipping).
-    const fitScale = Math.max(0.46, Math.min(1, (availW - 12) / stageW));
-    const fitTx = Math.max(4, Math.round((availW - stageW * fitScale) / 2));
-    ovFlow.autoFit = { scale: fitScale, tx: fitTx, ty: 0 };
-    if (!ovFlow.userTransformed) ovFlowFit();
-    if (wrap) {
-      wrap.style.height = `${Math.max(250, Math.min(480, Math.ceil(stageH * fitScale) + 16))}px`;
+    // Exact bounding box of all placed cards + 24px padding -> dead-center in (W, H) at near 1.0x.
+    let minX = cx - coordW / 2;
+    let maxX = cx + coordW / 2;
+    let minY = cy - coordH / 2;
+    let maxY = cy + coordH / 2;
+    for (const wm of orderedWorkers) {
+      const p = nodeCenter.get(wm.name);
+      if (!p) continue;
+      minX = Math.min(minX, p.x - workerW / 2);
+      maxX = Math.max(maxX, p.x + workerW / 2);
+      minY = Math.min(minY, p.y - workerH / 2);
+      maxY = Math.max(maxY, p.y + workerH / 2);
     }
+    const pad = 24;
+    minX -= pad;
+    maxX += pad;
+    minY -= pad;
+    maxY += pad;
+    const boxW = Math.max(1, maxX - minX);
+    const boxH = Math.max(1, maxY - minY);
+    const fitScale = Math.min(1, W / boxW, H / boxH);
+    const fitTx = (W - boxW * fitScale) / 2 - minX * fitScale;
+    const fitTy = (H - boxH * fitScale) / 2 - minY * fitScale;
+    ovFlow.autoFit = { scale: fitScale, tx: fitTx, ty: fitTy };
+    if (!ovFlow.userTransformed) ovFlowFit();
 
     const maxEdgeCount = Math.max(1, ...[...pairTotals.values()].map((p) => p.total));
     const animateCur = Boolean(current && current.seq !== ovFlow.animatedSeq);
@@ -4386,17 +4411,7 @@
 
     // 5. Build SVG hairline orbit guide, omnidirectional arcs, frequency badges & live/replay packets.
     const orbitSvg = `<ellipse class="ovf-orbit" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"/>`;
-    let sectorLabelsHtml = '';
-    if (sectors.length && nW >= 3) {
-      for (const sec of sectors) {
-        const a0 = -Math.PI / 2 + (2 * Math.PI * sec.start) / nW;
-        const a1 = -Math.PI / 2 + (2 * Math.PI * sec.end) / nW;
-        const mid = (a0 + a1) / 2;
-        const lx = cx + (rx + workerW * 0.42 + 12) * Math.cos(mid);
-        const ly = cy + (ry + workerH * 0.56 + 10) * Math.sin(mid);
-        sectorLabelsHtml += `<span class="ovf-sector-label" style="left:${lx.toFixed(1)}px;top:${ly.toFixed(1)}px">${esc(sec.title)}</span>`;
-      }
-    }
+    const sectorLabelsHtml = '';
 
     let linksSvg = '';
     let packetsSvg = '';
@@ -4428,7 +4443,7 @@
       const pid = (activeCur || isLiveWorking) ? `ovf-rad-${++pidSeq}` : '';
       const arc = ovfQuadArc(p1, p2, 0.08);
       const badge = count > 0
-        ? `<g class="ovf-freq"><rect x="${(arc.bx - 13).toFixed(1)}" y="${(arc.by - 8).toFixed(1)}" width="26" height="16" rx="8"/><text x="${arc.bx.toFixed(1)}" y="${(arc.by + 3.5).toFixed(1)}" text-anchor="middle">×${count}</text></g>`
+        ? `<g class="ovf-freq"><rect x="${(arc.bx - 15).toFixed(1)}" y="${(arc.by - 9).toFixed(1)}" width="30" height="18" rx="9"/><text x="${arc.bx.toFixed(1)}" y="${(arc.by + 4).toFixed(1)}" text-anchor="middle">×${count}</text></g>`
         : '';
       const cls = ['ovf-link-group', 'is-backbone', count > 0 ? 'has-traffic' : '', isLiveWorking ? 'is-live-working' : '', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
       linksSvg += `<g class="${cls}" data-from="${esc(coord.name)}" data-to="${esc(wm.name)}">` +
@@ -4462,7 +4477,7 @@
       const by = 0.25 * p1.y + 0.5 * ctrlY + 0.25 * p2.y;
       const sw = (1.15 + (2.1 * p.total) / maxEdgeCount).toFixed(2);
       const pid = activeCur ? `ovf-peer-${++pidSeq}` : '';
-      const badge = `<g class="ovf-freq"><rect x="${(bx - 13).toFixed(1)}" y="${(by - 8).toFixed(1)}" width="26" height="16" rx="8"/><text x="${bx.toFixed(1)}" y="${(by + 3.5).toFixed(1)}" text-anchor="middle">×${p.total}</text></g>`;
+      const badge = `<g class="ovf-freq"><rect x="${(bx - 15).toFixed(1)}" y="${(by - 9).toFixed(1)}" width="30" height="18" rx="9"/><text x="${bx.toFixed(1)}" y="${(by + 4).toFixed(1)}" text-anchor="middle">×${p.total}</text></g>`;
       const cls = ['ovf-link-group', 'is-peer', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
       linksSvg += `<g class="${cls}" data-from="${esc(p.a)}" data-to="${esc(p.b)}">` +
         `<path ${pid ? `id="${pid}"` : ''} class="ovf-strand main" d="${d}" style="--sw:${sw}"/>${badge}</g>`;
@@ -5134,6 +5149,18 @@
       ovFlowWrap.classList.remove('panning');
       setTimeout(() => { ovFlow.moved = false; }, 0);
     });
+    // Re-center and re-fit whenever #ov-flow-wrap becomes visible or changes width.
+    let ovFlowResizeRaf = 0;
+    let ovFlowLastW = 0;
+    new ResizeObserver(() => {
+      const w = ovFlowWrap.clientWidth;
+      if (w < 80 || w === ovFlowLastW) return;
+      ovFlowLastW = w;
+      cancelAnimationFrame(ovFlowResizeRaf);
+      ovFlowResizeRaf = requestAnimationFrame(() => {
+        if (state.snap && state.tab === 'overview') renderOverviewFlow();
+      });
+    }).observe(ovFlowWrap);
   }
 
   // ---------- events ----------
