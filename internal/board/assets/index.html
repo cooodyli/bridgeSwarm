@@ -80,11 +80,12 @@
         <div class="toolbar">
           <div class="searchbar">
             <label class="search">
-              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/></svg>
-              <input id="f-search" type="search" placeholder="Search" aria-label="Search posts" autocomplete="off" data-testid="swarm-search">
+              <svg class="icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.25"/><path d="m10.25 10.25 3.25 3.25"/></svg>
+              <input id="f-search" type="search" placeholder="Search posts…" aria-label="Search posts" autocomplete="off" data-testid="swarm-search">
             </label>
             <button id="f-toggle" type="button" class="icon-btn filter-toggle" aria-expanded="false" aria-controls="filters" title="Filters" aria-label="Filters" data-testid="swarm-filter-toggle">
-              <svg class="icon" width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></svg>
+              <svg class="icon" width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3"/></svg>
+              <span id="f-count" class="filter-count hidden" aria-hidden="true"></span>
               <span class="filter-dot" aria-hidden="true"></span>
             </button>
           </div>
@@ -92,15 +93,39 @@
           <div id="channel-tabs" class="channel-tabs hidden" role="tablist" aria-label="Channels" data-testid="swarm-channel-tabs"></div>
           <div id="filters" class="filters hidden" data-testid="swarm-filters">
             <div class="toolbar-row">
-              <span class="select"><select id="f-agent" aria-label="Filter by poster" title="Show posts by one member"><option value="">From anyone</option></select></span>
-              <span class="select"><select id="f-mention" aria-label="Filter by recipient" title="Show posts that call on one member"><option value="">To anyone</option></select></span>
-              <span id="f-channel-wrap" class="select hidden"><select id="f-channel" aria-label="Filter by channel" title="Show posts in one channel" data-testid="swarm-channel-filter"><option value="">All channels</option></select></span>
+              <div class="cselect" data-cselect="f-agent" data-prefix="From">
+                <input type="hidden" id="f-agent" value="">
+                <button type="button" class="cselect-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Filter by poster" data-testid="swarm-filter-from">
+                  <span class="cselect-label">From: Anyone</span>
+                  <svg class="cselect-chev" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+                </button>
+                <div class="cselect-menu hidden" role="listbox" aria-label="Filter by poster"></div>
+              </div>
+              <div class="cselect" data-cselect="f-mention" data-prefix="To">
+                <input type="hidden" id="f-mention" value="">
+                <button type="button" class="cselect-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Filter by recipient" data-testid="swarm-filter-to">
+                  <span class="cselect-label">To: Anyone</span>
+                  <svg class="cselect-chev" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+                </button>
+                <div class="cselect-menu hidden" role="listbox" aria-label="Filter by recipient"></div>
+              </div>
+              <div id="f-channel-wrap" class="cselect hidden" data-cselect="f-channel" data-prefix="Channel">
+                <input type="hidden" id="f-channel" value="">
+                <button type="button" class="cselect-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Filter by channel" data-testid="swarm-channel-filter">
+                  <span class="cselect-label">Channel: All</span>
+                  <svg class="cselect-chev" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+                </button>
+                <div class="cselect-menu hidden" role="listbox" aria-label="Filter by channel"></div>
+              </div>
+              <button type="button" id="f-clear" class="f-clear-btn hidden" data-clear-filters data-testid="swarm-clear-filters-bar" title="Clear all filters">Clear</button>
               <span class="spacer"></span>
               <label class="switch" title="Keep the newest post in view">
                 <input type="checkbox" id="f-autoscroll" checked><span class="switch-track" aria-hidden="true"></span><span>Follow</span>
               </label>
             </div>
-            <div id="agents" class="agents" data-testid="swarm-agents" role="group" aria-label="Show or hide each member's posts"></div>
+            <div class="agents-wrap">
+              <div id="agents" class="agents" data-testid="swarm-agents" role="group" aria-label="Show or hide each member's posts"></div>
+            </div>
           </div>
         </div>
         <div id="feed" class="feed" data-testid="swarm-feed" aria-live="polite" aria-relevant="additions"></div>

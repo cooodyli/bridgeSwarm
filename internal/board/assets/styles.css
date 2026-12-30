@@ -2364,3 +2364,250 @@ mark.search-hl {
   text-overflow: ellipsis;
   line-height: 1.4;
 }
+
+/* ---- Refined Board Top Filter Bar, Custom Popover Menus & Sleek Chips ---- */
+#tab-feed .search {
+  border: 1px solid var(--sw-border);
+  border-radius: 8px;
+  background: var(--sw-card);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+#tab-feed .search:focus-within {
+  border-color: color-mix(in srgb, var(--sw-primary) 55%, var(--sw-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sw-primary) 12%, transparent);
+}
+#tab-feed .filter-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border: 1px solid var(--sw-border);
+  border-radius: 8px;
+  background: var(--sw-card);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+#tab-feed .filter-toggle:hover {
+  border-color: color-mix(in srgb, var(--sw-fg) 22%, var(--sw-border));
+}
+#tab-feed .filter-toggle.active {
+  border-color: color-mix(in srgb, var(--sw-primary) 42%, var(--sw-border));
+  background: color-mix(in srgb, var(--sw-primary) 7%, var(--sw-card));
+}
+#tab-feed .filter-toggle .filter-dot { display: none; }
+.filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--sw-primary);
+  color: var(--sw-primary-fg);
+  font-family: var(--sw-mono);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Custom Popover Select (.cselect) */
+.cselect {
+  position: relative;
+  display: inline-flex;
+}
+.cselect-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-card);
+  color: var(--sw-fg-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.cselect-btn:hover {
+  border-color: color-mix(in srgb, var(--sw-fg) 24%, var(--sw-border));
+  color: var(--sw-fg);
+}
+.cselect-btn.set {
+  border-color: color-mix(in srgb, var(--sw-primary) 40%, var(--sw-border));
+  background: color-mix(in srgb, var(--sw-primary) 7%, var(--sw-card));
+  color: var(--sw-fg);
+}
+.cselect-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.cselect-prefix {
+  color: var(--sw-fg-faint);
+  font-weight: 400;
+}
+.cselect-val {
+  max-width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cselect-chev {
+  color: var(--sw-fg-faint);
+  transition: transform 140ms ease;
+  flex: none;
+}
+.cselect.open .cselect-chev { transform: rotate(180deg); }
+
+@keyframes cselect-fade {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.cselect-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 0;
+  z-index: 40;
+  min-width: 176px;
+  max-width: 240px;
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 4px;
+  border-radius: 9px;
+  background: var(--sw-card);
+  border: 1px solid var(--sw-card-border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12), 0 1px 3px rgba(0, 0, 0, 0.06);
+  animation: cselect-fade 140ms ease both;
+}
+:root[data-theme="dark"] .cselect-menu {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.44), 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+.cselect-opt {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sw-fg-2);
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 100ms ease, color 100ms ease;
+}
+.cselect-opt:hover {
+  background: var(--sw-hover);
+  color: var(--sw-fg);
+}
+.cselect-opt.selected {
+  background: color-mix(in srgb, var(--sw-primary) 9%, transparent);
+  color: var(--sw-fg);
+  font-weight: 500;
+}
+.cselect-opt-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex: 1 1 auto;
+}
+.cselect-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--mc, var(--sw-fg-faint));
+  flex: none;
+}
+.cselect-dot.neutral {
+  background: transparent;
+  border: 1.5px solid var(--sw-fg-faint);
+  opacity: 0.5;
+}
+.cselect-check {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sw-primary);
+  flex: none;
+}
+
+.f-clear-btn {
+  appearance: none;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--sw-fg-muted);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.f-clear-btn:hover {
+  background: var(--sw-hover);
+  color: var(--sw-fg);
+}
+
+/* Sleek scrollbar-free member chips strip with right-edge fade mask */
+.agents-wrap {
+  position: relative;
+  min-width: 0;
+}
+#agents.agents {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 18px 2px 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 calc(100% - 22px), transparent 100%);
+}
+#agents.agents::-webkit-scrollbar { display: none; }
+#agents .chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-border);
+  background: var(--sw-card);
+  color: var(--sw-fg-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  transition: border-color 120ms ease, background-color 120ms ease, opacity 120ms ease;
+}
+#agents .chip:hover {
+  border-color: color-mix(in srgb, var(--mc, var(--sw-fg)) 42%, var(--sw-border));
+  color: var(--sw-fg);
+}
+#agents .chip.dim {
+  opacity: 0.44;
+  background: transparent;
+  border-style: dashed;
+}
+#agents .chip-dot {
+  width: 6.5px;
+  height: 6.5px;
+  border-radius: 999px;
+  background: var(--mc, var(--sw-fg-faint));
+  flex: none;
+}
+#agents .chip-count {
+  font-family: var(--sw-mono);
+  font-size: 10.5px;
+  color: var(--sw-fg-faint);
+}

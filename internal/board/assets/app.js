@@ -1212,13 +1212,58 @@
     $('agents').innerHTML = list.map((m) => {
       const hidden = state.hiddenAgents.has(m.name);
       const role = roleOf(m);
+      const mc = memberColor(m.name);
       const tip = `${m.name}${m.name === state.me ? ' (you)' : ''} · ${role}${m.model ? ' · ' + m.model : ''} · ${statusLabel(m.status)} · ${plural(m.posts, 'post')}` +
           `\n${hidden ? 'Hidden from the board; click to show' : 'Click to hide from the board'}`;
-      return `<button type="button" class="chip ${hidden ? 'dim' : ''} ${m.killed ? 'killed' : ''}" data-agent="${esc(m.name)}" data-testid="swarm-member-chip" ` +
+      return `<button type="button" class="chip ${hidden ? 'dim' : ''} ${m.killed ? 'killed' : ''}" style="--mc:${esc(mc)}" data-agent="${esc(m.name)}" data-testid="swarm-member-chip" ` +
           `aria-pressed="${hidden ? 'false' : 'true'}" title="${esc(tip)}">` +
-          `<span class="chip-name">${esc(m.name)}${m.name === state.me ? ' (you)' : ''}</span>` +
+          `<span class="chip-dot" aria-hidden="true"></span>` +
+          `<span class="chip-name">${esc(m.name)}</span>` +
           `<span class="chip-count">${m.posts}</span></button>`;
     }).join('');
+  }
+
+  // Custom refined popover dropdowns for From / To / Channel filters.
+  const cselectOptions = new Map(); // id -> [{value, label, color}]
+
+  function syncCustomSelect(id) {
+    const wrap = document.querySelector(`.cselect[data-cselect="${CSS.escape(id)}"]`);
+    const input = $(id);
+    if (!wrap || !input) return;
+    const val = input.value || '';
+    const prefix = wrap.dataset.prefix || '';
+    const opts = cselectOptions.get(id) || [];
+    const cur = opts.find((o) => o.value === val) || opts[0];
+    const btn = wrap.querySelector('.cselect-btn');
+    const lbl = wrap.querySelector('.cselect-label');
+    if (btn) btn.classList.toggle('set', !!val);
+    if (lbl) {
+      const dot = cur?.color ? `<span class="cselect-dot" style="--mc:${esc(cur.color)}"></span>` : '';
+      const display = val ? (cur?.label || val) : (id === 'f-channel' ? 'All' : 'Anyone');
+      lbl.innerHTML = `<span class="cselect-prefix">${esc(prefix)}:</span>${dot}<span class="cselect-val">${esc(display)}</span>`;
+    }
+    const menu = wrap.querySelector('.cselect-menu');
+    if (menu) {
+      menu.innerHTML = opts.map((o) => {
+        const sel = o.value === val;
+        const dot = o.color
+          ? `<span class="cselect-dot" style="--mc:${esc(o.color)}"></span>`
+          : '<span class="cselect-dot neutral"></span>';
+        return `<button type="button" role="option" class="cselect-opt${sel ? ' selected' : ''}" data-cselect-id="${esc(id)}" data-value="${esc(o.value)}" aria-selected="${sel}">` +
+          `${dot}<span class="cselect-opt-label">${esc(o.label)}</span>` +
+          `${sel ? '<span class="cselect-check" aria-hidden="true">✓</span>' : ''}` +
+          `</button>`;
+      }).join('');
+    }
+  }
+
+  function closeAllCustomSelects(exceptWrap = null) {
+    document.querySelectorAll('.cselect.open').forEach((w) => {
+      if (w === exceptWrap) return;
+      w.classList.remove('open');
+      w.querySelector('.cselect-btn')?.setAttribute('aria-expanded', 'false');
+      w.querySelector('.cselect-menu')?.classList.add('hidden');
+    });
   }
 
   function renderFilters() {
@@ -1227,15 +1272,26 @@
     const sig = `${posters.join('\0')}\x1e${names.join('\0')}`;
     if (sig === state.filtersSig) return;
     state.filtersSig = sig;
-    const fill = (id, first, opts) => {
-      const sel = $(id);
-      const prev = sel.value;
-      sel.innerHTML = `<option value="">${first}</option>` + opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
-      sel.value = opts.some(([v]) => v === prev) ? prev : '';
-      sel.classList.toggle('set', !!sel.value);
+
+    const setOpts = (id, opts) => {
+      cselectOptions.set(id, opts);
+      const input = $(id);
+      if (input && input.value && !opts.some((o) => o.value === input.value)) {
+        input.value = '';
+      }
+      syncCustomSelect(id);
     };
-    fill('f-agent', 'From anyone', posters.map((n) => [n, `From ${n}`]));
-    fill('f-mention', 'To anyone', [['@none', 'To no one'], ['@all', 'To @all'], ...names.map((n) => [n, `To ${n}`])]);
+
+    setOpts('f-agent', [
+      { value: '', label: 'Anyone', color: '' },
+      ...posters.map((n) => ({ value: n, label: n, color: memberColor(n) })),
+    ]);
+    setOpts('f-mention', [
+      { value: '', label: 'Anyone', color: '' },
+      { value: '@all', label: '@all', color: '' },
+      { value: '@none', label: 'No one', color: '' },
+      ...names.map((n) => ({ value: n, label: `@${n}`, color: memberColor(n) })),
+    ]);
   }
 
   // ---------- channels ----------
@@ -1290,11 +1346,12 @@
     }).join('');
     if (strip.innerHTML !== html) strip.innerHTML = html;
     const sel = $('f-channel');
-    const opts = `<option value="">All channels</option>` +
-        names.map((n) => `<option value="${esc(n)}">#${esc(n)}${byName.get(n)?.archived ? ' (archived)' : ''}</option>`).join('');
-    if (sel.innerHTML !== opts) sel.innerHTML = opts;
+    cselectOptions.set('f-channel', [
+      { value: '', label: 'All', color: '' },
+      ...names.map((n) => ({ value: n, label: `#${n}${byName.get(n)?.archived ? ' (archived)' : ''}`, color: '' })),
+    ]);
     sel.value = state.channel;
-    sel.classList.toggle('set', !!state.channel);
+    syncCustomSelect('f-channel');
   }
 
   function setChannel(value) {
@@ -1318,10 +1375,25 @@
   // The filter panel is collapsed by default; a dot on its toggle shows that
   // a filter inside it is narrowing the feed.
   function updateFilterToggle() {
-    const hidden = !!($('f-agent').value || $('f-mention').value || state.hiddenAgents.size);
+    const activeCount =
+      ($('f-agent').value ? 1 : 0) +
+      ($('f-mention').value ? 1 : 0) +
+      (state.channel ? 1 : 0) +
+      state.hiddenAgents.size;
+    const anyActive = filtersActive();
     const t = $('f-toggle');
-    t.classList.toggle('active', hidden);
-    t.title = hidden ? 'Filters (active)' : 'Filters';
+    t.classList.toggle('active', activeCount > 0);
+    t.title = activeCount > 0 ? `Filters (${activeCount} active)` : 'Filters';
+    const badge = $('f-count');
+    if (badge) {
+      badge.textContent = activeCount > 0 ? String(activeCount) : '';
+      badge.classList.toggle('hidden', activeCount === 0);
+    }
+    const clearBtn = $('f-clear');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !anyActive);
+    syncCustomSelect('f-agent');
+    syncCustomSelect('f-mention');
+    if (hasChannels()) syncCustomSelect('f-channel');
   }
   function setFiltersOpen(open) {
     $('filters').classList.toggle('hidden', !open);
@@ -4480,12 +4552,51 @@
     e.stopPropagation();
     selectTab(next, true, true);
   });
-  ['f-agent', 'f-mention', 'f-search'].forEach((id) => $(id).addEventListener('input', () => {
-    if (id !== 'f-search') $(id).classList.toggle('set', !!$(id).value);
+  $('f-search').addEventListener('input', () => {
     if (state.snap) renderFeed();
-  }));
+  });
   $('f-toggle').addEventListener('click', () => setFiltersOpen($('filters').classList.contains('hidden')));
-  $('f-channel').addEventListener('input', () => state.snap && setChannel($('f-channel').value));
+  $('f-clear')?.addEventListener('click', () => {
+    clearFilters();
+    closeAllCustomSelects();
+  });
+  // Custom popover dropdowns (From / To / Channel): open, select, click-outside, Escape.
+  document.querySelectorAll('.cselect').forEach((wrap) => {
+    const btn = wrap.querySelector('.cselect-btn');
+    const menu = wrap.querySelector('.cselect-menu');
+    btn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const willOpen = !wrap.classList.contains('open');
+      closeAllCustomSelects(willOpen ? wrap : null);
+      wrap.classList.toggle('open', willOpen);
+      btn.setAttribute('aria-expanded', String(willOpen));
+      menu?.classList.toggle('hidden', !willOpen);
+    });
+    menu?.addEventListener('click', (e) => {
+      const opt = e.target.closest('.cselect-opt');
+      if (!opt) return;
+      const id = opt.dataset.cselectId;
+      const val = opt.dataset.value ?? '';
+      if (id === 'f-channel') {
+        if (state.snap) setChannel(val);
+      } else if ($(id)) {
+        $(id).value = val;
+        syncCustomSelect(id);
+        if (state.snap) renderFeed();
+      }
+      closeAllCustomSelects();
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.cselect')) closeAllCustomSelects();
+  });
+  // Smooth mouse-wheel horizontal scroll for the member chips strip.
+  $('agents')?.addEventListener('wheel', (e) => {
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && $('agents').scrollWidth > $('agents').clientWidth) {
+      e.preventDefault();
+      $('agents').scrollLeft += e.deltaY;
+    }
+  }, { passive: false });
   $('channel-tabs').addEventListener('click', (e) => {
     const t = e.target.closest('[data-channel]');
     if (t && state.snap) setChannel(t.dataset.channel);
@@ -4822,10 +4933,17 @@
     if (e.target === $('gif-modal')) closeGifModal();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && $('gif-modal') && !$('gif-modal').classList.contains('hidden')) {
-      e.preventDefault();
-      closeGifModal();
-      return;
+    if (e.key === 'Escape') {
+      if (document.querySelector('.cselect.open')) {
+        e.preventDefault();
+        closeAllCustomSelects();
+        return;
+      }
+      if ($('gif-modal') && !$('gif-modal').classList.contains('hidden')) {
+        e.preventDefault();
+        closeGifModal();
+        return;
+      }
     }
     if (state.tab !== 'team' || !state.snap || e.target.matches('input, select, textarea, button, [role="tab"]')) return;
     if (e.key === ' ') { e.preventDefault(); replayToggle(); }

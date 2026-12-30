@@ -295,7 +295,7 @@ func TestPreloadAndStaticAssets(t *testing.T) {
 		sub  string
 	}{
 		{"/", "text/html", `data-tab="team"`},
-		{"/index.html", "text/html", `id="gview-flow"`},
+		{"/index.html", "text/html", `class="cselect-menu hidden"`},
 		{"/app.js", "application/javascript", "renderModelPendant"},
 		{"/app.js", "application/javascript", "renderBeeAvatar"},
 		{"/app.js", "application/javascript", "renderFlow"},
