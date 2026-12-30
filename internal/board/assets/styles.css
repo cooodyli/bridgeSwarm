@@ -1069,10 +1069,13 @@ code, pre, kbd, samp, .mono, .ts { font-variation-settings: normal; }
 }
 .feed .msg.chat-msg.is-coordinator .chat-col {
   grid-column: 1;
+  grid-row: 1;
   align-items: flex-end;
 }
 .feed .msg.chat-msg.is-coordinator .chat-av-col {
   grid-column: 2;
+  grid-row: 1;
+  align-self: start;
 }
 .feed .msg.chat-msg.is-coordinator .chat-head {
   width: 100%;
