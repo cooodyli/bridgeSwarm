@@ -4768,19 +4768,30 @@
     const current = shownMsgs.length ? shownMsgs[shownMsgs.length - 1] : null;
     const doneSet = workerDoneSet(shownMsgs);
 
-    // Controls sync (28x28 semantic icon buttons + 26x26 step controls while in replay mode).
+    // Controls sync: right side stays permanently fixed (All links / Replay-Pause / Fit);
+    // left side shows compact [‹] 23 / 167 [›] ● Live group only while in replay mode.
     const ICON_PLAY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9.5 8.5 15.5 12l-6 3.5V8.5Z"/></svg>';
     const ICON_PAUSE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M10 9v6M14 9v6"/></svg>';
     const allBtn = $('ov-flow-all');
     if (allBtn) {
       allBtn.classList.toggle('on', ovFlow.allLinks);
       allBtn.setAttribute('aria-pressed', String(ovFlow.allLinks));
+      allBtn.dataset.tip = ovFlow.allLinks ? 'Hide all links' : 'All links';
     }
+    const replayBar = $('ov-flow-replay-bar');
+    if (replayBar) replayBar.classList.toggle('hidden', !replaying);
+    if (pulseEl) pulseEl.classList.toggle('hidden', replaying);
     const prevBtn = $('ov-flow-prev');
-    if (prevBtn) {
-      prevBtn.classList.toggle('hidden', !replaying);
-      prevBtn.disabled = !replaying || upto <= 1;
+    if (prevBtn) prevBtn.disabled = !replaying || upto <= 1;
+    const stepLbl = $('ov-flow-step-label');
+    if (stepLbl && replaying) {
+      const dotCls = ovFlow.playing ? 'ov-pulse-dot working is-live' : 'ov-pulse-dot paused';
+      const stepHtml = `<span class="${dotCls}"></span><span>${upto} / ${all.length}</span>`;
+      if (stepLbl.innerHTML !== stepHtml) stepLbl.innerHTML = stepHtml;
     }
+    const nextBtn = $('ov-flow-next');
+    if (nextBtn) nextBtn.disabled = !replaying || upto >= all.length;
+
     const repBtn = $('ov-flow-replay');
     if (repBtn) {
       const isPlaying = Boolean(replaying && ovFlow.playing);
@@ -4794,21 +4805,10 @@
         repBtn.dataset.iconMode = repMode;
         repBtn.innerHTML = isPlaying ? ICON_PAUSE : ICON_PLAY;
       }
-      const repLabel = isPlaying
-        ? `Pause replay (${upto}/${all.length})`
-        : (isPaused ? `Resume replay (${upto}/${all.length})` : 'Replay swarm');
-      repBtn.title = repLabel;
-      repBtn.setAttribute('aria-label', repLabel);
+      const repTip = isPlaying ? 'Pause' : (isPaused ? 'Resume' : 'Replay');
+      repBtn.dataset.tip = repTip;
+      repBtn.setAttribute('aria-label', repTip);
       repBtn.disabled = !all.length;
-    }
-    const nextBtn = $('ov-flow-next');
-    if (nextBtn) {
-      nextBtn.classList.toggle('hidden', !replaying);
-      nextBtn.disabled = !replaying || upto >= all.length;
-    }
-    const liveBtn = $('ov-flow-live');
-    if (liveBtn) {
-      liveBtn.classList.toggle('hidden', !replaying);
     }
 
     // Separate coordinator (exact center) and workers (360° surrounding orbit).
