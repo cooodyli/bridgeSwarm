@@ -2249,8 +2249,8 @@ mark.search-hl {
   border-radius: 8px;
 }
 .chat-av.bee-av.is-coord {
-  background: color-mix(in srgb, var(--av, #e2a829) 18%, var(--sw-card));
-  border-color: color-mix(in srgb, var(--av, #e2a829) 34%, var(--sw-border));
+  background: #18181b;
+  border-color: rgba(255, 255, 255, 0.14);
 }
 :root[data-theme="dark"] .chat-av.bee-av {
   background: color-mix(in srgb, var(--av, #6366f1) 20%, var(--sw-card));
@@ -2336,4 +2336,31 @@ mark.search-hl {
 }
 @media (prefers-reduced-motion: reduce) {
   .replay-cap-inner.is-enter { animation: none; }
+}
+
+/* ---- Team Members ACTIVE / STANDING BY Section Grouping ---- */
+.tm-section-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--sw-fg-faint);
+  padding: 6px 2px 2px;
+}
+.tm-section-label:first-child { padding-top: 0; }
+.tm-task {
+  font-size: 11.5px;
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 240px;
+}
+.tm-excerpt {
+  font-size: 12px;
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.4;
 }

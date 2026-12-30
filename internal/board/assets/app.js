@@ -1727,9 +1727,26 @@
       container.innerHTML = '<div class="team-empty">No members yet.</div>';
       return;
     }
-    container.innerHTML = list.map((m) => {
-      const color = window.SwarmHive?.colorOf ? window.SwarmHive.colorOf(m.name) : '#8a8f98';
-      const initial = esc((m.name || '?').charAt(0).toUpperCase());
+
+    // Build latest non-control message excerpt per member.
+    const latestExcerpt = new Map();
+    const allMsgs = s.messages || [];
+    for (let i = allMsgs.length - 1; i >= 0; i--) {
+      const msg = allMsgs[i];
+      if (!msg || isControl(msg) || latestExcerpt.has(msg.agent)) continue;
+      let txt = stripLeadingMentions(msg.text || '')
+        .replace(/^\s*(?:\*\*|\*|`|_)?\[(done|stall)\](?:\*\*|\*|`|_)?(?:\s*[:–—-]?\s*|$)/i, '')
+        .replace(/```[\s\S]*?```/g, '[code]')
+        .replace(/[`*_#>-]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (txt.length > 120) txt = txt.slice(0, 119).trimEnd() + '…';
+      latestExcerpt.set(msg.agent, { seq: msg.seq, text: txt });
+    }
+
+    const planTasks = (s.plan && typeof s.plan.tasks === 'object' && s.plan.tasks) ? s.plan.tasks : {};
+
+    const renderCard = (m) => {
       const status = m.killed ? 'killed' : (m.status || 'waiting');
       const selected = state.selectedMember === m.name;
       const pendant = renderModelPendant(m.model, m.driver);
@@ -1738,38 +1755,62 @@
         : (m.role === 'monitor' || m.role === 'narrator'
             ? `<span class="chat-role-tag">${esc(m.role)}</span>`
             : '');
-      const actText = m.activity && !m.killed
-        ? `<span class="tm-activity" title="${esc(m.activity)}">${esc(m.activity)}</span>`
+      const taskDesc = typeof planTasks[m.name] === 'string' ? planTasks[m.name].trim() : '';
+      const taskHtml = taskDesc
+        ? `<span class="tm-task" title="${esc(taskDesc)}">${esc(taskDesc)}</span>`
+        : '';
+      const last = latestExcerpt.get(m.name);
+      const lastSeq = Number(m.lastPostSeq) || last?.seq || 0;
+      const seqHtml = lastSeq > 0
+        ? `<span class="tm-stat">#${lastSeq}</span>`
+        : '';
+      const unreadBadge = m.unread > 0 && !m.killed
+        ? `<span class="tm-stat unread">${m.unread} unread</span>`
+        : '';
+      const excerptText = (status === 'working' && m.activity)
+        ? m.activity
+        : (last?.text || '');
+      const excerptHtml = excerptText
+        ? `<div class="tm-excerpt" title="${esc(excerptText)}">${esc(excerptText)}</div>`
         : '';
       const canOpen = Boolean(m.conversation_id && m.local !== false && canOpenConversation());
       const openBtn = canOpen
         ? `<button type="button" class="tm-btn primary" data-open-thread="${esc(m.conversation_id)}" title="Open member thread">Open Thread</button>`
         : '';
-      const boardBtn = `<button type="button" class="tm-btn" data-view-board="${esc(m.name)}" title="Filter Board by ${esc(m.name)}">View in Board</button>`;
-      const unreadBadge = m.unread > 0 && !m.killed
-        ? `<span class="tm-stat unread">${m.unread} unread</span>`
-        : '';
+      const boardBtn = `<button type="button" class="tm-btn" data-view-board="${esc(m.name)}" title="Filter Board by ${esc(m.name)}">Board</button>`;
       return `<div class="tm-card ${selected ? 'selected' : ''} ${m.killed ? 'killed' : ''}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
         <div class="tm-main">
           ${renderBeeAvatar(m.name, status, { small: true })}
           <div class="tm-info">
             <div class="tm-top">
-              <span class="tm-name">${esc(m.name)}</span>
+              <span class="tm-name">@${esc(m.name)}</span>
               ${roleTag}
+              ${taskHtml}
               ${pendant}
+              ${seqHtml}
+              ${unreadBadge}
               <span class="tm-status ${esc(status)}"><span class="tm-status-dot"></span>${esc(statusLabel(status))}</span>
             </div>
-            <div class="tm-meta">
-              <span class="tm-stat">read #${Number(m.last_read_seq) || 0}</span>
-              <span class="tm-stat">${plural(Number(m.posts) || 0, 'post')}</span>
-              ${unreadBadge}
-              ${actText}
-            </div>
+            ${excerptHtml}
           </div>
         </div>
         <div class="tm-actions">${openBtn}${boardBtn}</div>
       </div>`;
-    }).join('');
+    };
+
+    const activeGroup = list.filter((m) => !m.killed && m.status === 'working');
+    const standingByGroup = list.filter((m) => m.killed || m.status !== 'working');
+
+    let html = '';
+    if (activeGroup.length) {
+      html += `<div class="tm-section-label">ACTIVE · ${activeGroup.length}</div>`;
+      html += activeGroup.map(renderCard).join('');
+    }
+    if (standingByGroup.length) {
+      html += `<div class="tm-section-label">STANDING BY · ${standingByGroup.length}</div>`;
+      html += standingByGroup.map(renderCard).join('');
+    }
+    container.innerHTML = html;
   }
 
   function selectTeamMember(name, { scrollMember = false, focusGraph = false } = {}) {
