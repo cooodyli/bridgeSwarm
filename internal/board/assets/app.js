@@ -579,6 +579,10 @@
   }
 
   const canOpenConversation = () => !!window.sidecar?.ui?.toggleConversation;
+  window.addEventListener('bridgeswarm:toast', (ev) => {
+    const msg = ev?.detail?.message;
+    if (msg) toast(String(msg));
+  });
   function openConversation(convId) {
     if (!convId) return;
     // A member on another machine's LS has no conversation here: every open

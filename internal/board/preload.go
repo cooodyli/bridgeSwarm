@@ -91,14 +91,36 @@ const preloadJS = `(function () {
     } catch (e) {}
   });
 
+  function emitToast(message) {
+    try {
+      window.dispatchEvent(new CustomEvent('bridgeswarm:toast', { detail: { message: message } }));
+    } catch (e) {}
+  }
+
   window.sidecar = {
     conversationId: conversationId,
     ui: {
       toggleConversation: function (id) {
         if (!id) return;
+        var tid = String(id);
         try {
           if (window.parent && window.parent !== window) {
-            window.parent.postMessage({ type: 'bridgeswarm:open-thread', threadId: String(id) }, '*');
+            window.parent.postMessage({ type: 'bridgeswarm:open-thread', threadId: tid }, '*');
+            emitToast('Opened thread request sent');
+            return;
+          }
+          var shortId = tid.length > 14 ? tid.slice(0, 14) + '…' : tid;
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(tid).then(
+              function () {
+                emitToast('Copied thread ID ' + shortId + ' — open inside T3 SwarmPanel for side-by-side view');
+              },
+              function () {
+                emitToast('Thread ID ' + shortId + ' — open inside T3 SwarmPanel for side-by-side view');
+              }
+            );
+          } else {
+            emitToast('Thread ID ' + shortId + ' — open inside T3 SwarmPanel for side-by-side view');
           }
         } catch (e) {}
       },

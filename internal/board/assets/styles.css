@@ -2505,8 +2505,11 @@ mark.search-hl {
   position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 0 9px;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  overflow: visible;
   border: 1px solid var(--sw-border);
   border-radius: 8px;
   background: var(--sw-card);
@@ -2521,19 +2524,25 @@ mark.search-hl {
 }
 #tab-feed .filter-toggle .filter-dot { display: none; }
 .filter-count {
+  position: absolute;
+  top: -5px;
+  right: -5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  box-sizing: border-box;
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
   border-radius: 999px;
+  border: 1.5px solid var(--sw-bg);
   background: var(--sw-primary);
   color: var(--sw-primary-fg);
   font-family: var(--sw-mono);
   font-size: 10px;
   font-weight: 600;
-  line-height: 1;
+  line-height: 14px;
+  pointer-events: none;
 }
 
 /* Custom Popover Select (.cselect) */
