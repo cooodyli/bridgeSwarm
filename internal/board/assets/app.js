@@ -5162,14 +5162,21 @@
           .replace(/[`*_#>-]+/g, ' ')
           .replace(/\s+/g, ' ')
           .trim()
-          .slice(0, 72);
+          .slice(0, 260);
+        const tsObj = parseTs(current.time);
+        const clockStr = tsObj ? fmtClock(tsObj) : '';
         tickerEl.classList.remove('hidden');
         tickerEl.innerHTML = `<button type="button" class="ovf-ticker-btn${changed ? ' is-enter' : ''}" data-ov-seq="${current.seq}" title="Jump to #${current.seq} in Board">` +
+          `<div class="ovf-ticker-head">` +
+          `<span class="ovf-ticker-who">` +
           `<span class="ops-mv-seq">#${current.seq}</span>` +
           `<span class="ops-mv-from">${esc(current.agent)}</span>` +
           (pills.length ? `<span class="ops-mv-arrow">→</span>${pills.join('')}` : '') +
           (isDoneLead ? '<span class="msg-tag msg-tag-done">✓ Done</span>' : '') +
-          (preview ? `<span class="ovf-ticker-preview">${esc(preview)}</span>` : '') +
+          `</span>` +
+          (clockStr ? `<span class="ovf-ticker-ts">${esc(clockStr)}</span>` : '') +
+          `</div>` +
+          (preview ? `<div class="ovf-ticker-preview">${esc(preview)}</div>` : '') +
           `</button>`;
       } else {
         tickerEl.classList.add('hidden');
