@@ -4561,16 +4561,17 @@
     return { x: c.x + dx * t, y: c.y + dy * t };
   }
 
-  function ovfQuadArc(a, b, bend = 0.14) {
+  function ovfQuadArc(a, b, bend = 0.14, badgeT = 0.5) {
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const dist = Math.hypot(dx, dy) || 1;
     const curve = Math.min(44, Math.max(12, dist * bend));
     const mx = (a.x + b.x) / 2 - (dy / dist) * curve;
     const my = (a.y + b.y) / 2 + (dx / dist) * curve;
-    // Point on quadratic bezier at t=0.5 for exact frequency badge placement.
-    const bx = 0.25 * a.x + 0.5 * mx + 0.25 * b.x;
-    const by = 0.25 * a.y + 0.5 * my + 0.25 * b.y;
+    // Point on quadratic bezier at t=badgeT for exact frequency badge placement.
+    const u = 1 - badgeT;
+    const bx = u * u * a.x + 2 * u * badgeT * mx + badgeT * badgeT * b.x;
+    const by = u * u * a.y + 2 * u * badgeT * my + badgeT * badgeT * b.y;
     return {
       d: `M${a.x.toFixed(1)},${a.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`,
       bx,
@@ -4911,7 +4912,8 @@
         `<stop offset="100%" stop-color="${esc(toCol)}" stop-opacity="0.96"/></linearGradient>`;
 
       const pid = (activeCur || isLiveWorking) ? `ovf-rad-${pidSeq}` : '';
-      const arc = ovfQuadArc(p1, p2, 0.08);
+      // Shift backbone xN badge to t=0.64 from Coordinator -> Worker so it never collides with Coordinator's top model label.
+      const arc = ovfQuadArc(p1, p2, 0.08, revCur ? 0.36 : 0.64);
       const badge = count > 0
         ? `<g class="ovf-freq"><rect x="${(arc.bx - 15).toFixed(1)}" y="${(arc.by - 9).toFixed(1)}" width="30" height="18" rx="9"/><text x="${arc.bx.toFixed(1)}" y="${(arc.by + 4).toFixed(1)}" text-anchor="middle">×${count}</text></g>`
         : '';

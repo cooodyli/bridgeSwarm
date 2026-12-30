@@ -3089,21 +3089,44 @@ mark.search-hl {
   opacity: 0.9;
 }
 
+/* Primary backbone (Coordinator <-> Worker) stays solid; peer-to-peer links use delicate dashed strokes */
+.ovf-link-group.is-backbone .ovf-strand {
+  stroke-dasharray: none;
+}
+.ovf-link-group.is-peer .ovf-strand.dir-track {
+  stroke-dasharray: 3.5 3.5;
+  stroke-width: 1.25;
+}
+
 /* All links ON or Hover/Selected focus illuminates omnidirectional directional streams + frequency badges */
 .ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-strand.idle-track,
 .ovf-stage.has-focus .ovf-link-group.hl .ovf-strand.idle-track {
   opacity: 0;
 }
 .ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-strand.dir-track,
-.ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-strand.dir-track,
 .ovf-stage.has-focus .ovf-link-group.hl .ovf-strand.dir-track {
   stroke-width: var(--sw, 1.75);
-  opacity: 0.85;
+  opacity: 0.86;
+}
+.ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-strand.dir-track {
+  stroke-width: 1.25;
+  opacity: 0.58;
+}
+.ovf-link-group.is-peer.is-cur .ovf-strand.dir-track,
+.ovf-stage.has-focus .ovf-link-group.is-peer.hl .ovf-strand.dir-track {
+  stroke-width: 1.45;
+  opacity: 0.90;
 }
 .ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-end-dot,
-.ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-end-dot,
 .ovf-stage.has-focus .ovf-link-group.hl .ovf-end-dot {
   opacity: 0.85;
+}
+.ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-end-dot {
+  opacity: 0.62;
+}
+.ovf-link-group.is-peer.is-cur .ovf-end-dot,
+.ovf-stage.has-focus .ovf-link-group.is-peer.hl .ovf-end-dot {
+  opacity: 0.88;
 }
 .ovf-stage.show-all-links .ovf-link-group.has-traffic .ovf-freq,
 .ovf-stage.show-all-links .ovf-link-group.is-peer .ovf-freq,
