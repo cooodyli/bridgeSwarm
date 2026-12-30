@@ -4626,9 +4626,9 @@
     const current = shownMsgs.length ? shownMsgs[shownMsgs.length - 1] : null;
     const doneSet = workerDoneSet(shownMsgs);
 
-    // Controls sync (28x28 icon buttons).
-    const ICON_PLAY = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.25 3.75 12.25 8l-7 4.25V3.75Z"/></svg>';
-    const ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.75 3.75v8.5M10.25 3.75v8.5"/></svg>';
+    // Controls sync (28x28 icon buttons: square-play / square-pause).
+    const ICON_PLAY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9.5 8.5 15.5 12l-6 3.5V8.5Z"/></svg>';
+    const ICON_PAUSE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M10 9v6M14 9v6"/></svg>';
     const allBtn = $('ov-flow-all');
     if (allBtn) {
       allBtn.classList.toggle('on', ovFlow.allLinks);
