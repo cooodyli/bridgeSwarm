@@ -4594,6 +4594,8 @@
     ovFlowApplyViewport();
   }
 
+  const OV_REPLAY_STEP_MS = 950;
+
   function ovFlowPauseReplay() {
     if (ovFlow.timer) {
       clearTimeout(ovFlow.timer);
@@ -4619,18 +4621,33 @@
     renderOverviewFlow();
   }
 
+  function ovFlowScheduleNext(delayMs = OV_REPLAY_STEP_MS) {
+    if (ovFlow.timer) {
+      clearTimeout(ovFlow.timer);
+      ovFlow.timer = null;
+    }
+    ovFlow.timer = setTimeout(ovFlowTick, delayMs);
+  }
+
   function ovFlowTick() {
+    ovFlow.timer = null;
     const all = graphMsgs();
     if (!ovFlow.playing || !ovFlow.replayActive || ovFlow.replayIdx === null) return;
-    ovFlow.replayIdx += 1;
     if (ovFlow.replayIdx >= all.length) {
-      ovFlow.replayIdx = all.length;
-      ovFlowPauseReplay();
-      renderOverviewFlow();
+      ovFlowExitReplay();
       return;
     }
+    ovFlow.replayIdx += 1;
     renderOverviewFlow();
-    ovFlow.timer = setTimeout(ovFlowTick, 720);
+    if (ovFlow.replayIdx >= all.length) {
+      // Hold briefly on final step N/N, then return cleanly to Live unless paused/stepped.
+      ovFlow.timer = setTimeout(() => {
+        ovFlow.timer = null;
+        if (ovFlow.playing && ovFlow.replayActive) ovFlowExitReplay();
+      }, 1200);
+      return;
+    }
+    ovFlowScheduleNext(OV_REPLAY_STEP_MS);
   }
 
   function ovFlowToggleReplay() {
@@ -4647,7 +4664,14 @@
     ovFlow.replayActive = true;
     ovFlow.playing = true;
     renderOverviewFlow();
-    ovFlow.timer = setTimeout(ovFlowTick, 720);
+    if (all.length <= 1) {
+      ovFlow.timer = setTimeout(() => {
+        ovFlow.timer = null;
+        if (ovFlow.playing && ovFlow.replayActive) ovFlowExitReplay();
+      }, 1200);
+    } else {
+      ovFlowScheduleNext(OV_REPLAY_STEP_MS);
+    }
   }
 
   function ovFlowApplyFocus() {
@@ -5318,8 +5342,8 @@
           .replace(/\s+/g, ' ')
           .trim()
           .slice(0, 260);
-        const tsObj = parseTs(current.time);
-        const clockStr = tsObj ? fmtClock(tsObj) : '';
+        const tsMs = msgMs(current);
+        const clockStr = tsMs ? fmtClock(tsMs) : '';
         tickerEl.classList.remove('hidden');
         tickerEl.innerHTML = `<button type="button" class="ovf-ticker-btn${changed ? ' is-enter' : ''}" data-ov-seq="${current.seq}" title="Jump to #${current.seq} in Board">` +
           `<div class="ovf-ticker-head">` +
