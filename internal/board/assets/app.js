@@ -34,6 +34,9 @@
     // Render memoization and Board feed windowing.
     filtersSig: '',
     agentsSig: '',
+    lastTasksKey: '',
+    lastMembersKey: '',
+    lastMembersStructureKey: '',
     feedLimit: FEED_PAGE_SIZE,
     feedState: null,
     clampsDirty: false,  // deferred "Show more" overflow check while hidden
@@ -1924,12 +1927,20 @@
     if (!container || !s) return;
     const data = computeTasksData(s);
     if (!data.total) {
-      container.innerHTML = '<div class="team-empty">No tasks yet.</div>';
+      if (state.lastTasksKey !== '__empty') {
+        state.lastTasksKey = '__empty';
+        container.innerHTML = '<div class="team-empty">No tasks yet.</div>';
+      }
       return;
     }
 
     const mode = state.tasksMode || 'status';
     const filter = state.tasksFilter || 'all';
+    const tasksKey = `${mode}|${filter}|${data.done}/${data.total}|` +
+      data.items.map((it) => `${it.name}:${it.status}:${it.isWorking ? 1 : 0}:${it.isKilled ? 1 : 0}:${it.lastSeq}:${it.title}:${it.excerpt}:${it.groupTitle || ''}`).join('\n');
+    if (tasksKey === state.lastTasksKey && container.children.length > 0) return;
+    state.lastTasksKey = tasksKey;
+
     const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
 
     const ICON_OPEN_THREAD = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5v11M5 6.5h2.5M5 9.5h2.5"/></svg>';
@@ -2080,7 +2091,11 @@
     if (!container || !s) return;
     const list = members();
     if (!list.length) {
-      container.innerHTML = '<div class="team-empty">No members yet.</div>';
+      if (state.lastMembersKey !== '__empty') {
+        state.lastMembersKey = '__empty';
+        state.lastMembersStructureKey = '';
+        container.innerHTML = '<div class="team-empty">No members yet.</div>';
+      }
       return;
     }
 
@@ -2109,13 +2124,107 @@
     const doneW = workers.filter((m) => !isRoleWorker(m) && (doneSet.has(m.name) || m.killed)).length;
     const pct = totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
 
+    const activeWorkers = workers.filter((m) => !m.killed && m.status === 'working');
+    const standingByWorkers = workers.filter((m) => m.killed || m.status !== 'working');
+
+    const cardModelOf = (m, isRoot) => {
+      const status = m.killed ? 'killed' : (m.status || 'waiting');
+      const isWorking = status === 'working';
+      const isDone = !isRoot && doneSet.has(m.name);
+      const stateCls = isWorking ? 'is-working' : (m.killed ? 'killed' : (isDone ? 'is-done' : 'is-waiting'));
+      const statusLabelText = isWorking ? 'Working' : (m.killed ? 'Stopped' : (isDone ? '✓ Done' : 'Waiting'));
+      const statusPillCls = isWorking ? 'mt-st is-working' : (m.killed ? 'mt-st is-killed' : (isDone ? 'mt-st is-done' : 'mt-st is-waiting'));
+      const taskDesc = typeof planTasks[m.name] === 'string' ? planTasks[m.name].trim() : '';
+      const last = latestExcerpt.get(m.name);
+      const lastSeq = Number(m.lastPostSeq) || last?.seq || 0;
+      const excerptText = (isWorking && m.activity) ? m.activity : (last?.text || '');
+      const unread = m.unread > 0 && !m.killed ? m.unread : 0;
+      const beeKey = `${status}|${m.model || ''}`;
+      return { m, isRoot, status, isWorking, isDone, stateCls, statusLabelText, statusPillCls, taskDesc, lastSeq, excerptText, unread, beeKey };
+    };
+
+    const allCardModels = [];
+    if (coord) allCardModels.push(cardModelOf(coord, true));
+    for (const m of activeWorkers) allCardModels.push(cardModelOf(m, false));
+    for (const m of standingByWorkers) allCardModels.push(cardModelOf(m, false));
+
+    const structureKey = `${coord ? coord.name : ''}|A:${activeWorkers.map((m) => m.name).join(',')}|S:${standingByWorkers.map((m) => m.name).join(',')}`;
+    const membersKey = `${structureKey}|${doneW}/${totalW}|` +
+      allCardModels.map((c) => `${c.m.name}:${c.stateCls}:${c.beeKey}:${c.unread}:${c.lastSeq}:${c.taskDesc}:${c.excerptText}`).join('\n');
+
+    // Fast path 1: nothing changed at all — skip DOM work completely so :hover / tooltips never flicker.
+    if (membersKey === state.lastMembersKey && container.children.length > 0) return;
+
+    // Fast path 2: same ACTIVE / STANDING BY structure — patch cards in-place without touching innerHTML.
+    if (structureKey === state.lastMembersStructureKey && container.children.length > 0) {
+      let allPresent = true;
+      const cardEls = new Map();
+      for (const c of allCardModels) {
+        const el = container.querySelector(`.mt-card[data-member="${CSS.escape(c.m.name)}"]`);
+        if (!el) { allPresent = false; break; }
+        cardEls.set(c.m.name, el);
+      }
+      if (allPresent) {
+        for (const c of allCardModels) {
+          const el = cardEls.get(c.m.name);
+          const nextCls = `tm-card mt-card ${c.isRoot ? 'mt-root-card mt-coord' : ''} ${c.stateCls}`;
+          if (el.className !== nextCls) el.className = nextCls;
+          const nameEl = el.querySelector('.tm-name');
+          const nextNameCls = `tm-name state-name ${c.stateCls}`;
+          if (nameEl && nameEl.className !== nextNameCls) nameEl.className = nextNameCls;
+          const stEl = el.querySelector('.mt-st');
+          if (stEl) {
+            if (stEl.className !== c.statusPillCls) stEl.className = c.statusPillCls;
+            if (stEl.textContent !== c.statusLabelText) stEl.textContent = c.statusLabelText;
+          }
+          if (c.isRoot && totalW > 0) {
+            const fillEl = el.querySelector('.flow-prog-fill');
+            if (fillEl) fillEl.style.width = `${pct}%`;
+            const lblEl = el.querySelector('.flow-prog-label');
+            const progText = `${doneW}/${totalW} done`;
+            if (lblEl && lblEl.textContent !== progText) lblEl.textContent = progText;
+          }
+          const bodyEl = el.querySelector('.mt-body');
+          let row3El = el.querySelector('.mt-row-3');
+          if (c.excerptText) {
+            if (!row3El && bodyEl) {
+              row3El = document.createElement('div');
+              row3El.className = 'mt-row-3';
+              row3El.innerHTML = '<span class="mt-excerpt-line"></span>';
+              const footEl = bodyEl.querySelector('.mt-footer');
+              if (footEl) bodyEl.insertBefore(row3El, footEl);
+              else bodyEl.appendChild(row3El);
+            }
+            const exEl = row3El?.querySelector('.mt-excerpt-line');
+            if (exEl) {
+              if (exEl.textContent !== c.excerptText) exEl.textContent = c.excerptText;
+              if (exEl.title !== c.excerptText) exEl.title = c.excerptText;
+            }
+          } else if (row3El) {
+            row3El.remove();
+          }
+          const metaEl = el.querySelector('.mt-row-3-meta');
+          if (metaEl) {
+            const metaHtml = (c.unread > 0 ? `<span class="mt-meta-unread">${c.unread} unread</span>` : '') +
+              (c.lastSeq > 0 ? `<span class="mt-meta-seq">#${c.lastSeq}</span>` : '');
+            if (metaEl.innerHTML !== metaHtml) metaEl.innerHTML = metaHtml;
+          }
+          if (el.dataset.beeKey !== c.beeKey) {
+            el.dataset.beeKey = c.beeKey;
+            const oldAv = el.querySelector('.chat-av');
+            if (oldAv) oldAv.outerHTML = renderBeeAvatar(c.m.name, c.status, { large: true, showProvider: true });
+          }
+        }
+        state.lastMembersKey = membersKey;
+        return;
+      }
+    }
+
     const ICON_OPEN_THREAD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5v11M5 6.5h2.5M5 9.5h2.5"/></svg>';
     const ICON_VIEW_BOARD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3 2v-2h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M5 6.8h6M5 9.2h4"/></svg>';
 
     const renderMemberCard = (m, { isRoot = false } = {}) => {
-      const status = m.killed ? 'killed' : (m.status || 'waiting');
-      const isWorking = status === 'working';
-      const isDone = !isRoot && doneSet.has(m.name);
+      const c = cardModelOf(m, isRoot);
       const mc = memberColor(m.name);
       const pendant = renderModelPendant(m.model, m.driver);
       const roleTag = isRoot
@@ -2123,14 +2232,7 @@
         : (m.role === 'monitor' || m.role === 'narrator'
             ? `<span class="chat-role-tag">${esc(m.role)}</span>`
             : '');
-      const stateCls = isWorking ? 'is-working' : (m.killed ? 'killed' : (isDone ? 'is-done' : 'is-waiting'));
-      const statusPill = isWorking
-        ? '<span class="mt-st is-working">Working</span>'
-        : (m.killed
-            ? '<span class="mt-st is-killed">Stopped</span>'
-            : (isDone
-                ? '<span class="mt-st is-done">✓ Done</span>'
-                : '<span class="mt-st is-waiting">Waiting</span>'));
+      const statusPill = `<span class="${c.statusPillCls}">${c.statusLabelText}</span>`;
 
       const canOpen = Boolean(m.conversation_id && m.local !== false && canOpenConversation());
       const openBtn = canOpen
@@ -2139,36 +2241,30 @@
       const boardBtn = `<button type="button" class="mt-icon-btn" data-view-board="${esc(m.name)}" title="View in Board" aria-label="View in Board">${ICON_VIEW_BOARD}</button>`;
 
       // Line 2: Coordinator progress bar OR Worker 1-line task description.
-      const taskDesc = typeof planTasks[m.name] === 'string' ? planTasks[m.name].trim() : '';
       const line2Html = isRoot && totalW > 0
         ? `<div class="mt-row-2"><div class="mt-root-prog"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${pct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW} done</span></div></div>`
-        : (taskDesc ? `<div class="mt-row-2"><span class="mt-task-line" title="${esc(taskDesc)}">${esc(taskDesc)}</span></div>` : '');
+        : (c.taskDesc ? `<div class="mt-row-2"><span class="mt-task-line" title="${esc(c.taskDesc)}">${esc(c.taskDesc)}</span></div>` : '');
 
       // Line 3: Latest 1-line excerpt.
-      const last = latestExcerpt.get(m.name);
-      const lastSeq = Number(m.lastPostSeq) || last?.seq || 0;
-      const excerptText = (isWorking && m.activity)
-        ? m.activity
-        : (last?.text || '');
-      const line3Html = excerptText
-        ? `<div class="mt-row-3"><span class="mt-excerpt-line" title="${esc(excerptText)}">${esc(excerptText)}</span></div>`
+      const line3Html = c.excerptText
+        ? `<div class="mt-row-3"><span class="mt-excerpt-line" title="${esc(c.excerptText)}">${esc(c.excerptText)}</span></div>`
         : '';
 
       // Footer row: Model pill with authentic Provider SVG icon (left) + quiet unread & #last_seq (right).
-      const seqHtml = lastSeq > 0 ? `<span class="mt-meta-seq">#${lastSeq}</span>` : '';
-      const unreadHtml = m.unread > 0 && !m.killed
-        ? `<span class="mt-meta-unread">${m.unread} unread</span>`
+      const seqHtml = c.lastSeq > 0 ? `<span class="mt-meta-seq">#${c.lastSeq}</span>` : '';
+      const unreadHtml = c.unread > 0
+        ? `<span class="mt-meta-unread">${c.unread} unread</span>`
         : '';
       const footerHtml = (pendant || seqHtml || unreadHtml)
         ? `<div class="mt-footer"><div class="mt-footer-model">${pendant}</div><span class="mt-row-3-meta">${unreadHtml}${seqHtml}</span></div>`
         : '';
 
-      return `<div class="tm-card mt-card ${isRoot ? 'mt-root-card mt-coord' : ''} ${stateCls}" style="--mc:${esc(mc)}" role="listitem" data-member="${esc(m.name)}" data-testid="team-member-card">
-        ${renderBeeAvatar(m.name, status, { large: true, showProvider: true })}
+      return `<div class="tm-card mt-card ${isRoot ? 'mt-root-card mt-coord' : ''} ${c.stateCls}" style="--mc:${esc(mc)}" role="listitem" data-member="${esc(m.name)}" data-bee-key="${esc(c.beeKey)}" data-testid="team-member-card">
+        ${renderBeeAvatar(m.name, c.status, { large: true, showProvider: true })}
         <div class="mt-body">
           <div class="mt-row-1">
             <div class="mt-id-group">
-              <span class="tm-name state-name ${stateCls}">@${esc(m.name)}</span>
+              <span class="tm-name state-name ${c.stateCls}">@${esc(m.name)}</span>
               ${roleTag}
               ${statusPill}
             </div>
@@ -2193,9 +2289,6 @@
       });
     }
 
-    const activeWorkers = workers.filter((m) => !m.killed && m.status === 'working');
-    const standingByWorkers = workers.filter((m) => m.killed || m.status !== 'working');
-
     let html = '';
     if (coord) {
       html += `<div class="mt-root-wrap">${renderMemberCard(coord, { isRoot: true })}</div>`;
@@ -2213,6 +2306,8 @@
       html += '</div>';
     }
     container.innerHTML = html;
+    state.lastMembersStructureKey = structureKey;
+    state.lastMembersKey = membersKey;
 
     // FLIP (Last -> Invert -> Play): smoothly glide cards that moved between STANDING BY <-> ACTIVE.
     if (firstState.size) {
