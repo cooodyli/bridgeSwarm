@@ -295,14 +295,15 @@ func TestPreloadAndStaticAssets(t *testing.T) {
 		sub  string
 	}{
 		{"/", "text/html", `data-tab="team"`},
-		{"/index.html", "text/html", `id="gview-ops"`},
+		{"/index.html", "text/html", `id="gview-flow"`},
 		{"/app.js", "application/javascript", "renderModelPendant"},
-		{"/app.js", "application/javascript", "renderOps"},
+		{"/app.js", "application/javascript", "renderFlow"},
 		{"/app.js", "application/javascript", "OPENAI_LOGO_PATH"},
 		{"/hive.js", "application/javascript", "o2"},
-		{"/styles.css", "text/css", ".ops-unit"},
+		{"/styles.css", "text/css", ".flow-card"},
+		{"/styles.css", "text/css", ".flow-strand"},
 		{"/styles.css", "text/css", ".to-pill"},
-		{"/hive.css", "text/css", "#tab-team.ops-on"},
+		{"/hive.css", "text/css", "#tab-team.flow-on"},
 		{"/gif.js", "application/javascript", "GIF"},
 		{"/narrator_bootstrap.js", "text/plain", "window"},
 	} {

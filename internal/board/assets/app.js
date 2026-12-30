@@ -79,7 +79,8 @@
     // published) the pane falls back to the Board until the user picks a tab.
     tab: 'feed',
     tabChosen: false,
-    graphView: 'ops',
+    graphView: 'flow',
+    flowCompletedExpanded: false,
     autoPlayedSwarm: null,
     selectedMember: null,
     hoveredMember: null,
@@ -573,7 +574,7 @@
     state.autoPlayedSwarm = null;
     state.selectedMember = null;
     state.hoveredMember = null;
-    opsCustomPos.clear();
+    state.flowCompletedExpanded = false;
     flushHistoryWaiters();
     Object.assign(state, freshCaches());
     $('f-agent').value = '';
@@ -1732,12 +1733,12 @@
     }
     if (focusGraph && state.selectedMember) {
       if (state.graphView === 'hive') {
-        state.graphView = 'ops';
+        state.graphView = 'flow';
         renderGraph();
       } else {
         applyGraphHighlight(state.selectedMember);
       }
-      const node = ($('ops-canvas')?.querySelector(`.ops-unit[data-member="${CSS.escape(state.selectedMember)}"]`)) ||
+      const node = ($('flow-canvas')?.querySelector(`.flow-card[data-member="${CSS.escape(state.selectedMember)}"]`)) ||
         $('graph')?.querySelector(`.node[data-member="${CSS.escape(state.selectedMember)}"]`);
       if (node) {
         node.classList.add('focus-pulse');
@@ -1747,21 +1748,21 @@
   }
 
   function applyGraphHighlight(activeName) {
-    // Sync highlight/dim on both Swarm Ops canvas and Mentions SVG.
-    const opsStage = $('ops-canvas')?.querySelector('.ops-stage');
-    if (opsStage) {
+    // Sync highlight/dim on both Flow bridge graph and Mentions SVG.
+    const flowStage = $('flow-canvas')?.querySelector('.flow-stage');
+    if (flowStage) {
       if (!activeName) {
-        opsStage.classList.remove('has-focus');
-        opsStage.querySelectorAll('.ops-unit, .ops-arc').forEach((el) => {
+        flowStage.classList.remove('has-focus');
+        flowStage.querySelectorAll('.flow-card, .flow-ribbon-group').forEach((el) => {
           el.classList.remove('hl', 'dimmed', 'selected');
         });
         if (state.selectedMember) {
-          opsStage.querySelector(`.ops-unit[data-member="${CSS.escape(state.selectedMember)}"]`)?.classList.add('selected');
+          flowStage.querySelector(`.flow-card[data-member="${CSS.escape(state.selectedMember)}"]`)?.classList.add('selected');
         }
       } else {
         const connected = new Set([activeName]);
-        opsStage.classList.add('has-focus');
-        opsStage.querySelectorAll('.ops-arc').forEach((el) => {
+        flowStage.classList.add('has-focus');
+        flowStage.querySelectorAll('.flow-ribbon-group').forEach((el) => {
           const match = el.dataset.from === activeName || el.dataset.to === activeName;
           el.classList.toggle('hl', match);
           el.classList.toggle('dimmed', !match);
@@ -1770,7 +1771,7 @@
             connected.add(el.dataset.to);
           }
         });
-        opsStage.querySelectorAll('.ops-unit').forEach((el) => {
+        flowStage.querySelectorAll('.flow-card').forEach((el) => {
           const name = el.dataset.member;
           el.classList.toggle('selected', name === state.selectedMember);
           el.classList.toggle('hl', connected.has(name));
@@ -1810,10 +1811,6 @@
     });
   }
 
-  // Custom dragged node positions for the Swarm Ops canvas (reset on Fit or swarm change).
-  const opsCustomPos = new Map();
-  let opsDrag = null;
-
   // Flexible viewport (zoom + pan + fit) for Team graph canvas.
   const viewport = { scale: 1, tx: 0, ty: 0, dragging: false, moved: false, startX: 0, startY: 0, origTx: 0, origTy: 0 };
   function applyViewport() {
@@ -1837,15 +1834,11 @@
     viewport.scale = next;
     applyViewport();
   }
-  function fitViewport(resetNodes = false) {
+  function fitViewport() {
     viewport.scale = 1;
     viewport.tx = 0;
     viewport.ty = 0;
     applyViewport();
-    if (resetNodes && opsCustomPos.size) {
-      opsCustomPos.clear();
-      if (state.snap && state.tab === 'team') renderGraph();
-    }
   }
 
   // Pill width that fits status dot + label (12px medium is ~6.8px a character).
@@ -2054,14 +2047,20 @@
     return acc.snapshot({ replaying });
   }
 
-  function opsArcPath(a, b) {
-    const dx = b.x - a.x;
-    const dy = b.y - a.y;
-    const dist = Math.hypot(dx, dy) || 1;
-    const curve = Math.min(34, dist * 0.14);
-    const mx = (a.x + b.x) / 2 - (dy / dist) * curve;
-    const my = (a.y + b.y) / 2 + (dx / dist) * curve;
-    return { d: `M${a.x.toFixed(1)},${a.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`, mx, my };
+  function flowSCurve(x1, y1, x2, y2, dyOffset = 0) {
+    const dx = Math.abs(x2 - x1);
+    const cp = Math.max(48, dx * 0.48);
+    const c1x = x1 + (x2 >= x1 ? cp : -cp);
+    const c2x = x2 - (x2 >= x1 ? cp : -cp);
+    const c1y = y1 + dyOffset;
+    const c2y = y2 + dyOffset;
+    return `M${x1.toFixed(1)},${y1.toFixed(1)} C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${x2.toFixed(1)},${y2.toFixed(1)}`;
+  }
+
+  function flowPeerCurve(x, y1, y2, bulge = 46, offset = 0) {
+    const bx = x + bulge + offset;
+    const my = (y1 + y2) / 2;
+    return `M${x.toFixed(1)},${y1.toFixed(1)} C${bx.toFixed(1)},${(y1 + (my - y1) * 0.35).toFixed(1)} ${bx.toFixed(1)},${(y2 - (y2 - my) * 0.35).toFixed(1)} ${x.toFixed(1)},${y2.toFixed(1)}`;
   }
 
   function workerDoneSet(msgs) {
@@ -2073,151 +2072,295 @@
     return done;
   }
 
-  function renderOps(s, all, { replaying, upto, expandAll, hideInactive }) {
-    const container = $('ops-canvas');
-    const maneuverEl = $('ops-maneuver');
+  function renderFlow(s, all, { replaying, upto, expandAll, hideInactive }) {
+    const container = $('flow-canvas');
+    const maneuverEl = $('flow-maneuver');
     if (!container) return;
 
     const wrap = $('team-canvas-wrap');
-    const width = Math.max((wrap?.clientWidth || 0) - 2, 420);
-    const height = Math.max(Math.min(wrap?.clientHeight || 360, 520), 320);
-
-    const g = buildGraphState(s, all, { replaying, upto, expandAll, hideInactive, width });
-    const { nodes, edges, current, curTargets, max, isCur } = g;
+    const wrapW = Math.max((wrap?.clientWidth || 0) - 2, 520);
+    const g = buildGraphState(s, all, { replaying, upto, expandAll, hideInactive, width: wrapW });
+    const { nodes, edges, current, curTargets, isCur } = g;
 
     const coordNode = nodes.find((n) => n.m?.role === 'coordinator' || n.id === 'coordinator') || nodes[0] || null;
     const workerNodes = nodes.filter((n) => n !== coordNode);
-
-    // Group workers subtly by plan.threads order when present.
-    const threadOrder = new Map();
-    const planThreads = Array.isArray(s.plan?.threads) ? s.plan.threads : [];
-    planThreads.forEach((th, ti) => {
-      for (const task of th.tasks || []) threadOrder.set(task, ti);
-    });
-    if (threadOrder.size) {
-      workerNodes.sort((a, b) => (threadOrder.get(a.id) ?? 999) - (threadOrder.get(b.id) ?? 999) || a.id.localeCompare(b.id));
-    }
-
-    const cx = width / 2;
-    const cy = height / 2;
-    const rx = Math.max(120, Math.min(width * 0.36, 260));
-    const ry = Math.max(88, Math.min(height * 0.34, 155));
-
-    const pos = new Map();
-    if (coordNode) {
-      const custom = opsCustomPos.get(coordNode.id);
-      pos.set(coordNode.id, custom ? { x: custom.x, y: custom.y } : { x: cx, y: cy });
-    }
-    workerNodes.forEach((n, idx) => {
-      const custom = opsCustomPos.get(n.id);
-      if (custom) {
-        pos.set(n.id, { x: custom.x, y: custom.y });
-      } else {
-        const angle = -Math.PI / 2 + (2 * Math.PI * idx) / Math.max(1, workerNodes.length);
-        pos.set(n.id, { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) });
-      }
-    });
-
-    // Mission progress for the Command Core circular ring.
     const shownMsgs = replaying ? all.slice(0, upto) : all;
     const doneWorkers = workerDoneSet(shownMsgs);
-    const activeWorkers = (s.members || []).filter((m) => m.role !== 'coordinator' && !isRoleWorker(m.name));
-    const totalW = activeWorkers.length;
-    const doneW = activeWorkers.filter((m) => doneWorkers.has(m.name) || m.killed).length;
-    const pct = totalW > 0 ? doneW / totalW : 0;
-    const ringR = 14;
-    const ringC = 2 * Math.PI * ringR;
-    const ringDash = (ringC * pct).toFixed(1);
+
+    // Count posts per member within the shown slice.
+    const msgCounts = new Map();
+    for (const m of shownMsgs) {
+      msgCounts.set(m.agent, (msgCounts.get(m.agent) || 0) + 1);
+    }
+
+    // Collapsible completed stack for larger swarms (> 4 workers and >= 2 completed idle workers).
+    let visibleWorkers = workerNodes;
+    let collapsedWorkers = [];
+    if (workerNodes.length > 4 && !state.flowCompletedExpanded) {
+      const doneIdle = workerNodes.filter((n) => {
+        const m = memberOf(n.id) || n.m;
+        const isDone = doneWorkers.has(n.id) || m?.killed;
+        const isWorking = m?.status === 'working' && !m?.killed;
+        const isHot = current && (n.id === current.agent || curTargets.has(n.id));
+        const isSel = state.selectedMember === n.id;
+        return isDone && !isWorking && !isHot && !isSel;
+      });
+      if (doneIdle.length >= 2) {
+        const collapsedSet = new Set(doneIdle.map((n) => n.id));
+        collapsedWorkers = doneIdle;
+        visibleWorkers = workerNodes.filter((n) => !collapsedSet.has(n.id));
+      }
+    }
+
+    const totalSlots = visibleWorkers.length + (collapsedWorkers.length ? 1 : 0);
+    const coordW = 220;
+    const coordH = 74;
+    const workerW = 236;
+    const workerH = 58;
+    const stackH = 44;
+    const rowGap = 14;
+    const padY = 34;
+
+    const rightStackH = visibleWorkers.length * workerH +
+      (collapsedWorkers.length ? stackH : 0) +
+      Math.max(0, totalSlots - 1) * rowGap;
+    const stageH = Math.max(300, rightStackH + padY * 2 + 24);
+    const gapX = Math.max(100, Math.min(180, wrapW - coordW - workerW - 120));
+    const hasPeerEdges = [...edges.keys()].some((k) => {
+      const [a, b] = k.split('>');
+      return coordNode && a !== coordNode.id && b !== coordNode.id;
+    });
+    const peerMargin = hasPeerEdges ? 76 : 36;
+    const contentW = coordW + gapX + workerW + peerMargin;
+    const stageW = Math.max(wrapW, contentW + 48);
+    const startX = Math.max(24, Math.round((stageW - contentW) / 2));
+
+    const coordX = startX;
+    const coordY = Math.round((stageH - coordH) / 2);
+    const coordPortX = coordX + coordW;
+    const coordPortY = coordY + coordH / 2;
+
+    const workerX = coordX + coordW + gapX;
+    const workerTop = Math.round((stageH - rightStackH) / 2);
+
+    const workerPorts = new Map();
+    visibleWorkers.forEach((n, idx) => {
+      const y = workerTop + idx * (workerH + rowGap);
+      workerPorts.set(n.id, {
+        x: workerX,
+        y,
+        inX: workerX,
+        inY: y + workerH / 2,
+        outX: workerX + workerW,
+        outY: y + workerH / 2,
+      });
+    });
+
+    const stackY = workerTop + visibleWorkers.length * (workerH + rowGap);
+    const stackInX = workerX;
+    const stackInY = stackY + stackH / 2;
+
+    // Overall mission progress for Coordinator card bar.
+    const allWorkers = (s.members || []).filter((m) => m.role !== 'coordinator' && !isRoleWorker(m.name));
+    const totalW = allWorkers.length;
+    const doneW = allWorkers.filter((m) => doneWorkers.has(m.name) || m.killed).length;
+    const pct = totalW > 0 ? Math.round((doneW / totalW) * 100) : 0;
 
     const animateCur = !!current && current.seq !== replay.animatedSeq;
     replay.animatedSeq = current ? current.seq : null;
     const newEdgeKeys = state.newEdgeKeys;
     state.newEdgeKeys = new Set();
 
-    // Hairline concentric architectural orbit guides (no spinning radar, no neon glow).
-    const orbitGuides = `
-      <ellipse class="ops-orbit" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"/>
-      <ellipse class="ops-orbit inner" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${(rx * 0.52).toFixed(1)}" ry="${(ry * 0.52).toFixed(1)}"/>
-    `;
+    // Build Magpie-inspired multi-strand S-curve flow ribbons + drifting micro-packets.
+    let ribbonsSvg = '';
+    let packetsSvg = '';
+    let pIdx = 0;
 
-    let arcsSvg = '';
-    let dotsSvg = '';
-    let curIdx = 0;
-    for (const [k, e] of edges) {
-      const [from, to] = k.split('>');
-      const a = pos.get(from);
-      const b = pos.get(to);
-      if (!a || !b) continue;
-      const n = e.direct + e.viaAll;
-      const { d } = opsArcPath(a, b);
-      const sw = (1.1 + (1.6 * n) / max).toFixed(2);
-      const cur = isCur(from, to);
-      const pulse = replaying ? cur && animateCur : newEdgeKeys.has(k);
-      const arcId = cur ? `ops-cur-arc-${curIdx++}` : '';
-      arcsSvg += `<path ${arcId ? `id="${arcId}"` : ''} class="ops-arc ${e.direct ? '' : 'via-all'} ${cur ? 'cur' : ''} ${replaying && !cur ? 'past' : ''}" data-from="${esc(from)}" data-to="${esc(to)}" d="${d}" stroke-width="${sw}" marker-end="url(#ops-arrow)"/>`;
-      if (arcId && pulse) {
-        dotsSvg += `<circle class="ops-dot" r="3.2"><animateMotion class="dot-anim" dur="0.85s" begin="indefinite" fill="freeze"><mpath href="#${arcId}"/></animateMotion></circle>`;
-      } else if (arcId) {
-        dotsSvg += `<circle class="ops-dot" r="3" cx="${b.x.toFixed(1)}" cy="${b.y.toFixed(1)}"/>`;
+    const addPackets = (pathId, isActive) => {
+      if (!isActive) return;
+      const count = 2;
+      for (let i = 0; i < count; i++) {
+        const begin = i === 0 ? 'indefinite' : `${(i * 0.24).toFixed(2)}s`;
+        const shape = i % 2 === 0
+          ? `<rect class="flow-packet" x="-2" y="-2" width="4" height="4" rx="1">`
+          : `<circle class="flow-packet" r="2.2">`;
+        const closeTag = i % 2 === 0 ? '</rect>' : '</circle>';
+        packetsSvg += `${shape}<animateMotion class="dot-anim" dur="0.95s" begin="${begin}" fill="freeze"><mpath href="#${pathId}"/></animateMotion>${closeTag}`;
+      }
+    };
+
+    // 1. Coordinator <-> Worker S-curve ribbons.
+    if (coordNode) {
+      for (const n of visibleWorkers) {
+        const wp = workerPorts.get(n.id);
+        if (!wp) continue;
+        const fwdKey = `${coordNode.id}>${n.id}`;
+        const revKey = `${n.id}>${coordNode.id}`;
+        const fwdCur = isCur(coordNode.id, n.id);
+        const revCur = isCur(n.id, coordNode.id);
+        const activeCur = fwdCur || revCur;
+        const hasTraffic = edges.has(fwdKey) || edges.has(revKey);
+        const pulse = replaying ? activeCur && animateCur : (newEdgeKeys.has(fwdKey) || newEdgeKeys.has(revKey));
+        const m = memberOf(n.id) || n.m;
+        const isWorking = m?.status === 'working' && !m?.killed;
+        const cls = [
+          'flow-ribbon-group',
+          hasTraffic ? 'has-traffic' : '',
+          isWorking ? 'is-live' : '',
+          activeCur ? 'is-cur' : '',
+        ].filter(Boolean).join(' ');
+
+        // 3 ultra-fine parallel strands per channel (center + ±2.4px offset).
+        const offsets = [-2.4, 0, 2.4];
+        let strands = '';
+        let activePathId = '';
+        offsets.forEach((off, oi) => {
+          const isMain = oi === 1;
+          const x1 = revCur ? wp.inX : coordPortX;
+          const y1 = revCur ? wp.inY : coordPortY;
+          const x2 = revCur ? coordPortX : wp.inX;
+          const y2 = revCur ? coordPortY : wp.inY;
+          const d = flowSCurve(x1, y1, x2, y2, off * 1.4);
+          const pid = isMain && activeCur ? `flow-act-${++pIdx}` : '';
+          if (pid) activePathId = pid;
+          strands += `<path ${pid ? `id="${pid}"` : ''} class="flow-strand ${isMain ? 'main' : 'sub'}" d="${d}"/>`;
+        });
+        ribbonsSvg += `<g class="${cls}" data-from="${esc(coordNode.id)}" data-to="${esc(n.id)}">${strands}</g>`;
+        if (activePathId && pulse) addPackets(activePathId, true);
+      }
+
+      // Ribbon to collapsed completed stack if present.
+      if (collapsedWorkers.length) {
+        const dMain = flowSCurve(coordPortX, coordPortY, stackInX, stackInY, 0);
+        const dSub = flowSCurve(coordPortX, coordPortY, stackInX, stackInY, 3);
+        ribbonsSvg += `<g class="flow-ribbon-group collapsed-ribbon" data-from="${esc(coordNode.id)}" data-to="__completed__">` +
+          `<path class="flow-strand main" d="${dMain}"/><path class="flow-strand sub" d="${dSub}"/></g>`;
       }
     }
 
-    const defs = '<marker id="ops-arrow" viewBox="0 0 10 10" refX="7.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ops-arrowhead" d="M1.5,2 L8.5,5 L1.5,8 z"/></marker>';
+    // 2. Peer-to-peer Worker <-> Worker right-margin curved ribbons.
+    const peerSeen = new Set();
+    let peerSlot = 0;
+    for (const [k] of edges) {
+      const [from, to] = k.split('>');
+      if (coordNode && (from === coordNode.id || to === coordNode.id)) continue;
+      const a = workerPorts.get(from);
+      const b = workerPorts.get(to);
+      if (!a || !b) continue;
+      const pairKey = from < to ? `${from}|${to}` : `${to}|${from}`;
+      if (peerSeen.has(pairKey)) continue;
+      peerSeen.add(pairKey);
 
-    // Render sleek matte floating unit cards.
-    let unitsHtml = '';
-    for (const n of nodes) {
-      const p = pos.get(n.id);
-      if (!p) continue;
+      const fwdCur = isCur(from, to);
+      const revCur = isCur(to, from);
+      const activeCur = fwdCur || revCur;
+      const pulse = replaying ? activeCur && animateCur : (newEdgeKeys.has(`${from}>${to}`) || newEdgeKeys.has(`${to}>${from}`));
+      const bulge = 38 + (peerSlot++ % 3) * 14;
+      const yStart = revCur ? b.outY : a.outY;
+      const yEnd = revCur ? a.outY : b.outY;
+      const pid = activeCur ? `flow-peer-${++pIdx}` : '';
+      const d1 = flowPeerCurve(a.outX, yStart, yEnd, bulge, 0);
+      const d2 = flowPeerCurve(a.outX, yStart, yEnd, bulge, 3.2);
+      const cls = ['flow-ribbon-group', 'is-peer', 'has-traffic', activeCur ? 'is-cur' : ''].filter(Boolean).join(' ');
+      ribbonsSvg += `<g class="${cls}" data-from="${esc(from)}" data-to="${esc(to)}">` +
+        `<path ${pid ? `id="${pid}"` : ''} class="flow-strand main" d="${d1}"/>` +
+        `<path class="flow-strand sub" d="${d2}"/></g>`;
+      if (pid && pulse) addPackets(pid, true);
+    }
+
+    // Helper for card status glyph (micro-spinner if working, checkmark if done, subtle dot otherwise).
+    const statusGlyph = (status, isDone) => {
+      if (status === 'working') return '<span class="flow-spinner" title="Working" aria-label="Working"></span>';
+      if (isDone) return '<span class="flow-check" title="Done" aria-label="Done">✓</span>';
+      return `<span class="flow-dot ${esc(status)}" title="${esc(statusLabel(status))}"></span>`;
+    };
+
+    // Build Coordinator Hub Card HTML.
+    let cardsHtml = '';
+    if (coordNode) {
+      const cm = memberOf(coordNode.id) || coordNode.m;
+      const cStatus = cm?.killed ? 'killed' : (cm?.status || 'waiting');
+      const cProv = classifyProvider(cm?.model, cm?.driver);
+      const cModel = formatModelLabel(cm?.model) || 'Coordinator';
+      const cHot = current && (coordNode.id === current.agent || curTargets.has(coordNode.id));
+      const cSel = state.selectedMember === coordNode.id;
+      const cCls = ['flow-card', 'is-coord', cStatus === 'working' ? 'is-working' : '', cHot ? 'hot' : '', cSel ? 'selected' : ''].filter(Boolean).join(' ');
+      const cPosts = msgCounts.get(coordNode.id) || 0;
+      cardsHtml += `<div class="${cCls}" data-member="${esc(coordNode.id)}" data-conv="${esc(cm?.conversation_id || '')}" style="left:${coordX}px;top:${coordY}px;width:${coordW}px;height:${coordH}px">` +
+        `<div class="flow-card-top">` +
+        `<span class="flow-icon">${providerIconSvg(cProv.cls, 15)}</span>` +
+        `<span class="flow-name">${esc(coordNode.id)}</span>` +
+        `${statusGlyph(cStatus, false)}` +
+        `<span class="flow-count">${cPosts}</span>` +
+        `</div>` +
+        `<div class="flow-sub">${esc(cModel)}</div>` +
+        `<div class="flow-prog-row">` +
+        `<div class="flow-prog-track"><div class="flow-prog-fill" style="width:${pct}%"></div></div>` +
+        `<span class="flow-prog-label">${doneW}/${totalW}</span>` +
+        `</div>` +
+        `<span class="flow-port out" aria-hidden="true"></span>` +
+        `</div>`;
+    }
+
+    // Build Worker Cards HTML.
+    for (const n of visibleWorkers) {
+      const wp = workerPorts.get(n.id);
+      if (!wp) continue;
       const m = memberOf(n.id) || n.m;
-      const isCore = n === coordNode;
       const status = m?.killed ? 'killed' : (m?.status || 'waiting');
-      const isDone = !isCore && doneWorkers.has(n.id);
-      const provider = classifyProvider(m?.model, m?.driver);
-      const iconSvg = providerIconSvg(provider.cls, 15);
+      const isDone = doneWorkers.has(n.id);
+      const prov = classifyProvider(m?.model, m?.driver);
+      const subText = (m?.activity && status === 'working') ? m.activity : formatModelLabel(m?.model);
       const hot = current && (n.id === current.agent || curTargets.has(n.id));
-      const selected = state.selectedMember === n.id;
+      const sel = state.selectedMember === n.id;
+      const posts = msgCounts.get(n.id) || 0;
+      const hasPeer = hasPeerEdges && [...edges.keys()].some((k) => {
+        const [a, b] = k.split('>');
+        return coordNode && a !== coordNode.id && b !== coordNode.id && (a === n.id || b === n.id);
+      });
       const cls = [
-        'ops-unit',
-        isCore ? 'is-core' : '',
+        'flow-card',
+        'is-worker',
         status === 'working' ? 'is-working' : '',
         isDone ? 'is-done' : '',
         status === 'killed' ? 'is-killed' : '',
         hot ? 'hot' : '',
-        selected ? 'selected' : '',
+        sel ? 'selected' : '',
       ].filter(Boolean).join(' ');
-
-      const statusMark = isDone
-        ? '<span class="ops-status-check" title="Done">✓</span>'
-        : `<span class="ops-status-dot ${esc(status)}" title="${esc(statusLabel(status))}"></span>`;
-
-      const coreRing = isCore && totalW > 0
-        ? `<span class="ops-core-ring" title="${doneW}/${totalW} workers done">` +
-          `<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">` +
-          `<circle class="ops-ring-bg" cx="17" cy="17" r="${ringR}"/>` +
-          `<circle class="ops-ring-fg" cx="17" cy="17" r="${ringR}" stroke-dasharray="${ringDash} ${ringC.toFixed(1)}" transform="rotate(-90 17 17)"/>` +
-          `</svg><span class="ops-core-count">${doneW}/${totalW}</span></span>`
-        : '';
-
-      const subLine = m?.activity && status === 'working'
-        ? `<div class="ops-unit-sub">${esc(m.activity)}</div>`
-        : (m?.model ? `<div class="ops-unit-sub">${esc(formatModelLabel(m.model))}</div>` : '');
-
-      unitsHtml += `<div class="${cls}" data-member="${esc(n.id)}" data-conv="${esc(m?.conversation_id || '')}" style="left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px" title="${esc(n.id)} · ${esc(statusLabel(status))} (drag to move, click to focus)">` +
-        `<div class="ops-unit-row">${coreRing}<span class="ops-unit-icon">${iconSvg}</span><span class="ops-unit-name">${esc(n.id)}</span>${statusMark}</div>` +
-        `${subLine}` +
+      cardsHtml += `<div class="${cls}" data-member="${esc(n.id)}" data-conv="${esc(m?.conversation_id || '')}" style="left:${wp.x}px;top:${wp.y}px;width:${workerW}px;height:${workerH}px">` +
+        `<span class="flow-port in" aria-hidden="true"></span>` +
+        `<div class="flow-card-top">` +
+        `<span class="flow-icon">${providerIconSvg(prov.cls, 14)}</span>` +
+        `<span class="flow-name">${esc(n.id)}</span>` +
+        `${statusGlyph(status, isDone)}` +
+        `<span class="flow-count">${plural(posts, 'msg')}</span>` +
+        `</div>` +
+        (subText ? `<div class="flow-sub" title="${esc(subText)}">${esc(subText)}</div>` : '') +
+        (hasPeer ? '<span class="flow-port peer" aria-hidden="true"></span>' : '') +
         `</div>`;
     }
 
-    container.innerHTML = `<div class="ops-stage" style="width:${width}px;height:${height}px">` +
-      `<svg class="ops-svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true"><defs>${defs}</defs>${orbitGuides}<g class="ops-arcs">${arcsSvg}</g><g class="ops-dots">${dotsSvg}</g></svg>` +
-      `${unitsHtml}` +
+    // Collapsible Completed Stack card (T3-style stacked card pill).
+    if (collapsedWorkers.length) {
+      cardsHtml += `<button type="button" class="flow-stack-card" data-flow-expand-completed style="left:${workerX}px;top:${stackY}px;width:${workerW}px;height:${stackH}px" title="Expand ${collapsedWorkers.length} completed workers">` +
+        `<span class="flow-port in" aria-hidden="true"></span>` +
+        `<span class="flow-check">✓</span>` +
+        `<span class="flow-stack-label">${collapsedWorkers.length} completed</span>` +
+        `<span class="flow-stack-chevron">▾</span>` +
+        `</button>`;
+    } else if (workerNodes.length > 4 && state.flowCompletedExpanded) {
+      cardsHtml += `<button type="button" class="flow-collapse-btn" data-flow-expand-completed style="left:${workerX}px;top:${stackY + 4}px">Collapse completed ▴</button>`;
+    }
+
+    container.innerHTML = `<div class="flow-stage" style="width:${stageW}px;height:${stageH}px">` +
+      `<svg class="flow-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true"><g class="flow-ribbons">${ribbonsSvg}</g><g class="flow-packets">${packetsSvg}</g></svg>` +
+      `${cardsHtml}` +
       `</div>`;
 
     container.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
     applyGraphHighlight(state.hoveredMember || state.selectedMember);
 
-    // Floating maneuver caption (current replay message, or latest live message).
+    // Quiet minimal maneuver caption.
     const capMsg = current || (all.length ? all[all.length - 1] : null);
     if (maneuverEl) {
       if (capMsg) {
@@ -2243,21 +2386,21 @@
   function renderGraph() {
     const s = state.snap;
     if (!s) return;
-    const view = state.graphView || 'ops';
-    const opsOn = view === 'ops';
+    const view = state.graphView || 'flow';
+    const flowOn = view === 'flow';
     const hiveOn = view === 'hive' && !!window.SwarmHive?.map;
-    const mentionsOn = !opsOn && !hiveOn;
+    const mentionsOn = !flowOn && !hiveOn;
 
-    $('tab-team').classList.toggle('ops-on', opsOn);
+    $('tab-team').classList.toggle('flow-on', flowOn);
     $('tab-team').classList.toggle('hive-on', hiveOn);
     $('tab-team').classList.toggle('mentions-on', mentionsOn);
-    if ($('ops-canvas')) $('ops-canvas').hidden = !opsOn;
-    if ($('ops-maneuver') && !opsOn) $('ops-maneuver').classList.add('hidden');
+    if ($('flow-canvas')) $('flow-canvas').hidden = !flowOn;
+    if ($('flow-maneuver') && !flowOn) $('flow-maneuver').classList.add('hidden');
     $('hive').hidden = !hiveOn;
     $('graph').style.display = mentionsOn ? '' : 'none';
 
     document.querySelectorAll('.gview-btn').forEach((b) => {
-      const on = b.dataset.gview === (opsOn ? 'ops' : hiveOn ? 'hive' : 'mentions');
+      const on = b.dataset.gview === (flowOn ? 'flow' : hiveOn ? 'hive' : 'mentions');
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
@@ -2269,10 +2412,10 @@
         state.messagesOffset > 0 && !state.historyInFlight && !state.historyQueued && !state.historyError) {
       void ensureFullHistory();
     }
-    if (opsOn) {
+    if (flowOn) {
       const expandAll = $('g-all')?.checked || false;
       const hideInactive = $('g-hide-inactive')?.checked || false;
-      renderOps(s, all, { replaying, upto, expandAll, hideInactive });
+      renderFlow(s, all, { replaying, upto, expandAll, hideInactive });
       return;
     }
     if (hiveOn) {
@@ -4393,78 +4536,41 @@
       selectTeamMember(card.dataset.member, { focusGraph: true });
     }
   });
-  // Zoom, pan, node-drag & fit controls on the Team graph canvas.
+  // Zoom, pan, card interaction & fit controls on the Team graph canvas.
   $('graph-zoom-in')?.addEventListener('click', () => { cancelAutoPlay(); zoomViewport(1.2); });
   $('graph-zoom-out')?.addEventListener('click', () => { cancelAutoPlay(); zoomViewport(1 / 1.2); });
-  $('graph-zoom-fit')?.addEventListener('click', () => { cancelAutoPlay(); fitViewport(true); });
-  $('ops-maneuver')?.addEventListener('click', (e) => {
+  $('graph-zoom-fit')?.addEventListener('click', () => { cancelAutoPlay(); fitViewport(); });
+  $('flow-maneuver')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-seq-ref]');
     if (btn) goToPost(Number(btn.dataset.seqRef));
   });
-  const opsCanvas = $('ops-canvas');
-  if (opsCanvas) {
-    opsCanvas.addEventListener('mouseover', (e) => {
-      const unit = e.target.closest('.ops-unit[data-member]');
-      const name = unit?.dataset.member || null;
+  const flowCanvas = $('flow-canvas');
+  if (flowCanvas) {
+    flowCanvas.addEventListener('mouseover', (e) => {
+      const card = e.target.closest('.flow-card[data-member]');
+      const name = card?.dataset.member || null;
       if (name !== state.hoveredMember) {
         state.hoveredMember = name;
         applyGraphHighlight(state.hoveredMember || state.selectedMember);
       }
     });
-    opsCanvas.addEventListener('mouseleave', () => {
+    flowCanvas.addEventListener('mouseleave', () => {
       if (state.hoveredMember !== null) {
         state.hoveredMember = null;
         applyGraphHighlight(state.selectedMember);
       }
     });
-    opsCanvas.addEventListener('pointerdown', (e) => {
-      const unit = e.target.closest('.ops-unit[data-member]');
-      if (!unit || e.button !== 0) return;
-      e.stopPropagation();
-      const name = unit.dataset.member;
-      const curX = parseFloat(unit.style.left) || 0;
-      const curY = parseFloat(unit.style.top) || 0;
-      opsDrag = { name, el: unit, startX: e.clientX, startY: e.clientY, origX: curX, origY: curY, moved: false };
-      unit.classList.add('dragging');
-    });
-    window.addEventListener('pointermove', (e) => {
-      if (!opsDrag) return;
-      const dx = (e.clientX - opsDrag.startX) / (viewport.scale || 1);
-      const dy = (e.clientY - opsDrag.startY) / (viewport.scale || 1);
-      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
-        opsDrag.moved = true;
-        cancelAutoPlay();
+    flowCanvas.addEventListener('click', (e) => {
+      if (viewport.moved) return;
+      if (e.target.closest('[data-flow-expand-completed]')) {
+        state.flowCompletedExpanded = !state.flowCompletedExpanded;
+        if (state.snap) renderGraph();
+        return;
       }
-      if (!opsDrag.moved) return;
-      const nx = opsDrag.origX + dx;
-      const ny = opsDrag.origY + dy;
-      opsCustomPos.set(opsDrag.name, { x: nx, y: ny });
-      opsDrag.el.style.left = `${nx.toFixed(1)}px`;
-      opsDrag.el.style.top = `${ny.toFixed(1)}px`;
-      // Live-update connected bezier arcs smoothly while dragging.
-      const stage = opsCanvas.querySelector('.ops-stage');
-      if (stage) {
-        const posOf = (member) => {
-          const el = stage.querySelector(`.ops-unit[data-member="${CSS.escape(member)}"]`);
-          return el ? { x: parseFloat(el.style.left) || 0, y: parseFloat(el.style.top) || 0 } : null;
-        };
-        stage.querySelectorAll('.ops-arc').forEach((arc) => {
-          if (arc.dataset.from !== opsDrag.name && arc.dataset.to !== opsDrag.name) return;
-          const a = posOf(arc.dataset.from);
-          const b = posOf(arc.dataset.to);
-          if (a && b) arc.setAttribute('d', opsArcPath(a, b).d);
-        });
-      }
-    });
-    window.addEventListener('pointerup', () => {
-      if (!opsDrag) return;
-      const finished = opsDrag;
-      opsDrag = null;
-      finished.el.classList.remove('dragging');
-      if (!finished.moved) {
-        cancelAutoPlay();
-        selectTeamMember(finished.name, { scrollMember: true });
-      }
+      const card = e.target.closest('.flow-card[data-member]');
+      if (!card) return;
+      cancelAutoPlay();
+      selectTeamMember(card.dataset.member, { scrollMember: true });
     });
   }
   const canvasWrap = $('team-canvas-wrap');
@@ -4477,7 +4583,7 @@
       zoomViewport(factor, e.clientX, e.clientY);
     }, { passive: false });
     canvasWrap.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button, .graph-zoom-controls, .ops-unit')) return;
+      if (e.button !== 0 || e.target.closest('button, .graph-zoom-controls, .flow-card')) return;
       viewport.dragging = true;
       viewport.moved = false;
       viewport.startX = e.clientX;

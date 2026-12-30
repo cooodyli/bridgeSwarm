@@ -464,5 +464,5 @@
 .pane .hv-key i.hv-kw::after { content: ''; position: absolute; right: -6px; top: -5px; border: 4px solid transparent; border-left: 7px solid var(--o2-warn); border-right: 0; }
 /* With the hive drawn, the mention graph, its legend and its two switches step aside. */
 #tab-team.hive-on #graph, #tab-team.hive-on .graph-legend, #tab-team.hive-on .player .switch,
-#tab-team.ops-on .graph-legend { display: none; }
+#tab-team.flow-on .graph-legend { display: none; }
 @media (prefers-reduced-motion: reduce) { .pane .hv-bee, .pane .hv-bee.working .beebox, .pane .hv-ln.wait, .pane .hv-svg.fresh .hv-ln.beam { transition: none; animation: none; } }
