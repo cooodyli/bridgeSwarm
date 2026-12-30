@@ -3356,6 +3356,8 @@ mark.search-hl {
 
 /* ---- Part 1: Refined Overview Node Anatomy + 2.5D Depth Layering ---- */
 .ovf-card {
+  box-sizing: border-box;
+  min-height: 58px;
   border-radius: 16px;
   padding: 10px 13px;
   overflow: visible;
@@ -3363,14 +3365,20 @@ mark.search-hl {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 4px 12px rgba(0, 0, 0, 0.03);
 }
 .ovf-card .flow-card-body {
-  align-items: flex-start;
+  align-items: center;
   gap: 12px;
   min-width: 0;
   overflow: visible;
 }
+.ovf-card .chat-av.bee-av.sm {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+}
 .ovf-card .flow-card-info {
   min-width: 0;
-  gap: 4px;
+  gap: 3px;
+  justify-content: center;
   overflow: visible;
 }
 .ovf-card .flow-sub {
@@ -3400,7 +3408,7 @@ mark.search-hl {
 }
 .ovf-card.is-coord {
   border-radius: 18px;
-  min-height: 76px;
+  min-height: 58px;
   padding: 10px 13px;
   z-index: 60 !important;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.09), 0 1px 3px rgba(0, 0, 0, 0.05);

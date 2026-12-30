@@ -4910,10 +4910,10 @@
     if (wrap) wrap.style.height = `${H}px`;
 
     const nW = orderedWorkers.length;
-    const coordW = 184;
-    const coordH = 80;
-    const workerW = 174;
-    const workerH = 58;
+    const coordW = 182;
+    const coordH = 60;
+    const workerW = 176;
+    const workerH = 60;
 
     const rx = nW <= 2
       ? Math.max(155, Math.min(245, (W - workerW - 64) / 2))
@@ -5200,11 +5200,6 @@
           subEl.dataset.subKey = cSubKey;
           subEl.innerHTML = cSubHtml;
         }
-        const fillEl = coordEl.querySelector('.flow-prog-fill');
-        if (fillEl) fillEl.style.width = `${cPct}%`;
-        const lblEl = coordEl.querySelector('.flow-prog-label');
-        const progStr = `${doneW}/${totalW}`;
-        if (lblEl && lblEl.textContent !== progStr) lblEl.textContent = progStr;
         const cBeeKey = `${cStatus}|${coord.model || ''}`;
         if (coordEl.dataset.beeKey !== cBeeKey) {
           coordEl.dataset.beeKey = cBeeKey;
@@ -5259,7 +5254,6 @@
         `<div class="flow-card-info">` +
         `<div class="flow-card-top"><span class="flow-name state-name ${cStateCls} coord-name">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
         `<div class="flow-sub"><span class="flow-sub-text" data-sub-key="${esc(cSubKey)}">${cSubHtml}</span></div>` +
-        `<div class="flow-prog-row"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${cPct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW}</span></div>` +
         `</div></div>` +
         `${quickActionsHtml(coord)}` +
         `</div>`;
