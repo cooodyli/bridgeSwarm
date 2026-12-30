@@ -79,6 +79,7 @@
     // published) the pane falls back to the Board until the user picks a tab.
     tab: 'feed',
     tabChosen: false,
+    tasksMode: 'status',
     tasksFilter: 'all',
     graphView: 'flow',
     flowCompletedExpanded: false,
@@ -1879,6 +1880,7 @@
         const it = itemsByName.get(n);
         if (it && !placed.has(n)) {
           placed.add(n);
+          it.groupTitle = th.title;
           gItems.push(it);
         }
       }
@@ -1922,18 +1924,19 @@
       return;
     }
 
+    const mode = state.tasksMode || 'status';
     const filter = state.tasksFilter || 'all';
     const pct = data.total > 0 ? Math.round((data.done / data.total) * 100) : 0;
 
-    const ICON_OPEN_THREAD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5v11M5 6.5h2.5M5 9.5h2.5"/></svg>';
-    const ICON_VIEW_BOARD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3 2v-2h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M5 6.8h6M5 9.2h4"/></svg>';
+    const ICON_OPEN_THREAD = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5v11M5 6.5h2.5M5 9.5h2.5"/></svg>';
+    const ICON_VIEW_BOARD = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3 2v-2h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M5 6.8h6M5 9.2h4"/></svg>';
     const ICON_CHECK = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5"/></svg>';
 
     const filters = [
       { key: 'all', label: 'All', count: data.total },
-      { key: 'active', label: 'Active', count: data.active },
-      { key: 'done', label: 'Done', count: data.done },
+      { key: 'active', label: 'Running', count: data.active },
       { key: 'waiting', label: 'Waiting', count: data.waiting },
+      { key: 'done', label: 'Done', count: data.done },
     ];
 
     const headerHtml = `<div class="tk-head" data-testid="tasks-header">
@@ -1945,77 +1948,126 @@
             <span class="tk-prog-pct">${pct}%</span>
           </div>
         </div>
-        <div class="tk-filters" role="group" aria-label="Filter tasks">
-          ${filters.map((f) => `<button type="button" class="tk-filter-pill ${filter === f.key ? 'active' : ''}" data-tasks-filter="${f.key}" aria-pressed="${filter === f.key}">${f.label}<span class="tk-filter-n">${f.count}</span></button>`).join('')}
+        <div class="tk-mode-seg" role="group" aria-label="Group tasks by" data-testid="tasks-mode-toggle">
+          <button type="button" class="tk-mode-btn ${mode === 'status' ? 'active' : ''}" data-tasks-mode="status" aria-pressed="${mode === 'status'}">Status</button>
+          <button type="button" class="tk-mode-btn ${mode === 'group' ? 'active' : ''}" data-tasks-mode="group" aria-pressed="${mode === 'group'}">Group</button>
         </div>
+      </div>
+      <div class="tk-filters" role="group" aria-label="Filter tasks">
+        ${filters.map((f) => `<button type="button" class="tk-filter-pill ${filter === f.key ? 'active' : ''}" data-tasks-filter="${f.key}" aria-pressed="${filter === f.key}">${f.label}<span class="tk-filter-n">${f.count}</span></button>`).join('')}
       </div>
     </div>`;
 
     const matchesFilter = (it) => filter === 'all' || it.status === filter;
 
-    const renderRow = (it) => {
+    const renderRow = (it, { showWorkstream = false } = {}) => {
       const m = it.member;
       const beeStatus = it.isKilled ? 'killed' : (it.isWorking ? 'working' : 'waiting');
-      const mc = memberColor(it.name);
+      const beeSrc = window.SwarmHive?.beeFrameSrc
+        ? window.SwarmHive.beeFrameSrc(it.name, beeStatus, 0)
+        : '';
+      const assigneePill = `<span class="tk-assignee" title="@${esc(it.name)}">` +
+        (beeSrc ? `<img class="tk-assignee-bee" src="${beeSrc}" width="16" height="16" alt="" aria-hidden="true">` : '') +
+        `<span class="tk-assignee-name">${esc(it.name)}</span>` +
+        `</span>`;
+
       const stIcon = it.status === 'active'
-        ? '<span class="tk-st-ico is-active" title="Active" aria-label="Active"><span class="tk-spinner"></span></span>'
+        ? '<span class="tk-st-ico is-active" title="Running" aria-label="Running"><span class="tk-spinner"></span></span>'
         : (it.status === 'done'
             ? `<span class="tk-st-ico is-done" title="Done" aria-label="Done">${ICON_CHECK}</span>`
             : '<span class="tk-st-ico is-waiting" title="Waiting" aria-label="Waiting"><span class="tk-dot"></span></span>');
 
       const canOpen = Boolean(m?.conversation_id && m.local !== false && canOpenConversation());
       const openBtn = canOpen
-        ? `<button type="button" class="mt-icon-btn" data-open-thread="${esc(m.conversation_id)}" title="Open Thread" aria-label="Open Thread">${ICON_OPEN_THREAD}</button>`
+        ? `<button type="button" class="tk-icon-btn" data-open-thread="${esc(m.conversation_id)}" title="Open Thread" aria-label="Open Thread">${ICON_OPEN_THREAD}</button>`
         : '';
-      const boardBtn = `<button type="button" class="mt-icon-btn" data-view-board="${esc(it.name)}" title="View in Board" aria-label="View in Board">${ICON_VIEW_BOARD}</button>`;
+      const boardBtn = `<button type="button" class="tk-icon-btn" data-view-board="${esc(it.name)}" title="View in Board" aria-label="View in Board">${ICON_VIEW_BOARD}</button>`;
       const seqBtn = it.lastSeq > 0
         ? `<button type="button" class="tk-seq-btn" data-go-seq="${it.lastSeq}" title="Jump to #${it.lastSeq} on Board">#${it.lastSeq}</button>`
         : '';
+      const wsTag = showWorkstream && it.groupTitle
+        ? `<span class="tk-ws-tag" title="${esc(it.groupTitle)}">${esc(it.groupTitle)}</span>`
+        : '';
 
-      return `<div class="tk-row is-${it.status}" style="--mc:${esc(mc)}" data-task-member="${esc(it.name)}" data-testid="task-row">
+      return `<div class="tk-row is-${it.status}" data-task-member="${esc(it.name)}" data-testid="task-row">
         ${stIcon}
         <div class="tk-row-main">
           <div class="tk-row-top">
             <span class="tk-title">${esc(it.title)}</span>
-            <span class="tk-member-pill" title="@${esc(it.name)}">
-              ${renderBeeAvatar(it.name, beeStatus, { small: true, showProvider: true })}
-              <span class="tk-member-name">@${esc(it.name)}</span>
-            </span>
+            ${assigneePill}
           </div>
           ${it.excerpt ? `<div class="tk-excerpt">${esc(it.excerpt)}</div>` : ''}
-        </div>
-        <div class="tk-row-actions">
-          ${seqBtn}
-          ${openBtn}
-          ${boardBtn}
+          <div class="tk-row-foot">
+            <div class="tk-foot-left">${wsTag}</div>
+            <div class="tk-row-actions">
+              ${seqBtn}
+              ${openBtn}
+              ${boardBtn}
+            </div>
+          </div>
         </div>
       </div>`;
     };
 
-    const groupsHtml = data.groups.map((g) => {
-      const visible = g.items.filter(matchesFilter);
-      if (!visible.length) return '';
-      const gTotal = g.items.length;
-      const gDone = g.items.filter((it) => it.status === 'done').length;
-      const gPct = gTotal > 0 ? Math.round((gDone / gTotal) * 100) : 0;
-      return `<section class="tk-group" data-testid="task-group">
-        <div class="tk-group-head">
-          <div class="tk-group-titles">
-            <h3 class="tk-group-title">${esc(g.title)}</h3>
-            ${g.goal ? `<p class="tk-group-goal">${esc(g.goal)}</p>` : ''}
-          </div>
-          <div class="tk-group-prog">
-            <div class="flow-prog-track"><div class="flow-prog-fill" style="width:${gPct}%"></div></div>
-            <span class="tk-group-count">${gDone}/${gTotal}</span>
-          </div>
+    let bodyHtml = '';
+    if (mode === 'status') {
+      const sections = [
+        {
+          key: 'active',
+          label: 'Running',
+          badge: '<span class="tk-sec-dot is-active" aria-hidden="true"></span>',
+          items: data.items.filter((it) => it.status === 'active' && matchesFilter(it)),
+        },
+        {
+          key: 'waiting',
+          label: 'Waiting',
+          badge: '<span class="tk-sec-dot is-waiting" aria-hidden="true"></span>',
+          items: data.items.filter((it) => it.status === 'waiting' && matchesFilter(it)),
+        },
+        {
+          key: 'done',
+          label: 'Done',
+          badge: `<span class="tk-sec-check" aria-hidden="true">${ICON_CHECK}</span>`,
+          items: data.items.filter((it) => it.status === 'done' && matchesFilter(it)),
+        },
+      ];
+      bodyHtml = sections.filter((sec) => sec.items.length > 0).map((sec) => `<section class="tk-group tk-status-sec is-${sec.key}" data-testid="task-status-section">
+        <div class="tk-sec-head">
+          ${sec.badge}
+          <span class="tk-sec-label">${sec.label}</span>
+          <span class="tk-sec-dot-sep" aria-hidden="true">·</span>
+          <span class="tk-sec-count">${sec.items.length}</span>
         </div>
         <div class="tk-list" role="list">
-          ${visible.map(renderRow).join('')}
+          ${sec.items.map((it) => renderRow(it, { showWorkstream: true })).join('')}
         </div>
-      </section>`;
-    }).filter(Boolean).join('');
+      </section>`).join('');
+    } else {
+      bodyHtml = data.groups.map((g) => {
+        const visible = g.items.filter(matchesFilter);
+        if (!visible.length) return '';
+        const gTotal = g.items.length;
+        const gDone = g.items.filter((it) => it.status === 'done').length;
+        const gPct = gTotal > 0 ? Math.round((gDone / gTotal) * 100) : 0;
+        return `<section class="tk-group" data-testid="task-group">
+          <div class="tk-group-head">
+            <div class="tk-group-titles">
+              <h3 class="tk-group-title">${esc(g.title)}</h3>
+              ${g.goal ? `<p class="tk-group-goal">${esc(g.goal)}</p>` : ''}
+            </div>
+            <div class="tk-group-prog">
+              <div class="flow-prog-track"><div class="flow-prog-fill" style="width:${gPct}%"></div></div>
+              <span class="tk-group-count">${gDone}/${gTotal}</span>
+            </div>
+          </div>
+          <div class="tk-list" role="list">
+            ${visible.map((it) => renderRow(it, { showWorkstream: false })).join('')}
+          </div>
+        </section>`;
+      }).filter(Boolean).join('');
+    }
 
-    container.innerHTML = headerHtml + (groupsHtml || `<div class="tk-empty">No ${esc(filter)} tasks.</div>`);
+    container.innerHTML = headerHtml + (bodyHtml || `<div class="tk-empty">No ${esc(filter === 'active' ? 'running' : filter)} tasks.</div>`);
   }
 
   function renderMembers() {
@@ -4570,7 +4622,9 @@
     const current = shownMsgs.length ? shownMsgs[shownMsgs.length - 1] : null;
     const doneSet = workerDoneSet(shownMsgs);
 
-    // Controls sync.
+    // Controls sync (28x28 icon buttons).
+    const ICON_PLAY = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.25 3.75 12.25 8l-7 4.25V3.75Z"/></svg>';
+    const ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.75 3.75v8.5M10.25 3.75v8.5"/></svg>';
     const allBtn = $('ov-flow-all');
     if (allBtn) {
       allBtn.classList.toggle('on', ovFlow.allLinks);
@@ -4580,7 +4634,16 @@
     if (repBtn) {
       repBtn.classList.toggle('on', ovFlow.playing || replaying);
       repBtn.setAttribute('aria-pressed', String(ovFlow.playing));
-      repBtn.textContent = ovFlow.playing ? 'Pause' : (replaying ? `Step ${upto}/${all.length}` : 'Replay');
+      const repMode = ovFlow.playing ? 'pause' : 'play';
+      if (repBtn.dataset.iconMode !== repMode) {
+        repBtn.dataset.iconMode = repMode;
+        repBtn.innerHTML = ovFlow.playing ? ICON_PAUSE : ICON_PLAY;
+      }
+      const repLabel = ovFlow.playing
+        ? `Pause replay (${upto}/${all.length})`
+        : (replaying ? `Resume replay (${upto}/${all.length})` : 'Replay swarm');
+      repBtn.title = repLabel;
+      repBtn.setAttribute('aria-label', repLabel);
       repBtn.disabled = !all.length;
     }
 
@@ -4933,7 +4996,11 @@
       return `<span class="ovf-model-pill" title="${esc(model || lbl)}">${ico}<span class="ovf-model-txt">${esc(lbl)}</span></span>`;
     };
     const cModelPill = renderOvfModelLabel(coord.model, coord.driver);
-    const cSubText = cLiveWorking && coord.activity ? coord.activity : (cLiveWorking ? '● Working' : 'Coordinator');
+    const renderWorkingInline = (text) =>
+      `<span class="ovf-live-working" title="${esc(text)}"><span class="ovf-work-spin" aria-hidden="true"></span><span class="ovf-work-txt">${esc(text)}</span></span>`;
+    const cSubText = cLiveWorking ? (coord.activity || 'Working') : 'Coordinator';
+    const cSubHtml = cLiveWorking ? renderWorkingInline(cSubText) : esc(cSubText);
+    const cSubKey = `${cLiveWorking ? '1' : '0'}|${cSubText}`;
 
     const isDense = nW > 10;
     const layoutKey = `${stageW}|${stageH}|${coord.name}|${orderedWorkers.map((w) => w.name).join(',')}|${ovFlow.selected || ''}`;
@@ -4962,7 +5029,10 @@
         const nameEl = coordEl.querySelector('.flow-name');
         if (nameEl) nameEl.className = `flow-name state-name ${cStateCls}`;
         const subEl = coordEl.querySelector('.flow-sub-text');
-        if (subEl && subEl.textContent !== cSubText) subEl.textContent = cSubText;
+        if (subEl && subEl.dataset.subKey !== cSubKey) {
+          subEl.dataset.subKey = cSubKey;
+          subEl.innerHTML = cSubHtml;
+        }
         const fillEl = coordEl.querySelector('.flow-prog-fill');
         if (fillEl) fillEl.style.width = `${cPct}%`;
         const lblEl = coordEl.querySelector('.flow-prog-label');
@@ -4984,7 +5054,7 @@
         const isDone = doneSet.has(wm.name);
         const isLiveWorking = !replaying && st === 'working';
         const statusText = isLiveWorking
-          ? (wm.activity || '● Working')
+          ? (wm.activity || 'Working')
           : (isDone ? '✓ Done' : statusLabel(st));
         const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
         const wFocal = replaying ? hot : isLiveWorking;
@@ -4997,8 +5067,12 @@
         if (nameEl) nameEl.className = `flow-name state-name ${wStateCls}`;
         const stEl = cardEl.querySelector('.ovf-st-pill');
         if (stEl) {
+          const stKey = `${isLiveWorking ? '1' : '0'}|${statusText}`;
           stEl.className = `ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : st)}`;
-          if (stEl.textContent !== statusText) stEl.textContent = statusText;
+          if (stEl.dataset.stKey !== stKey) {
+            stEl.dataset.stKey = stKey;
+            stEl.innerHTML = isLiveWorking ? renderWorkingInline(statusText) : esc(statusText);
+          }
           if (stEl.title !== statusText) stEl.title = statusText;
         }
         const beeStatus = isLiveWorking ? 'working' : st;
@@ -5017,7 +5091,7 @@
         `${renderBeeAvatar(coord.name, cStatus, { small: true, showProvider: true })}` +
         `<div class="flow-card-info">` +
         `<div class="flow-card-top"><span class="flow-name state-name ${cStateCls}">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
-        `<div class="flow-sub"><span class="flow-sub-text">${esc(cSubText)}</span></div>` +
+        `<div class="flow-sub"><span class="flow-sub-text" data-sub-key="${esc(cSubKey)}">${cSubHtml}</span></div>` +
         `<div class="flow-prog-row"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${cPct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW}</span></div>` +
         `</div></div>` +
         `${quickActionsHtml(coord)}` +
@@ -5032,8 +5106,10 @@
         const modelLbl = formatModelLabel(wm.model);
         const wMc = memberColor(wm.name);
         const statusText = isLiveWorking
-          ? (wm.activity || '● Working')
+          ? (wm.activity || 'Working')
           : (isDone ? '✓ Done' : statusLabel(st));
+        const wStKey = `${isLiveWorking ? '1' : '0'}|${statusText}`;
+        const wStHtml = isLiveWorking ? renderWorkingInline(statusText) : esc(statusText);
         const hot = Boolean(current && (wm.name === current.agent || curTargets.has(wm.name)));
         const wFocal = replaying ? hot : isLiveWorking;
         const wStateCls = isLiveWorking ? 'is-working' : (wm.killed ? 'is-killed' : (isDone ? 'is-done' : 'is-waiting'));
@@ -5046,7 +5122,7 @@
           `${renderBeeAvatar(wm.name, beeStatus, { small: true, showProvider: true })}` +
           `<div class="flow-card-info">` +
           `<div class="flow-card-top"><span class="flow-name state-name ${wStateCls}">@${esc(wm.name)}</span><span class="flow-count">${msgCounts.get(wm.name) || 0}</span></div>` +
-          `<div class="flow-sub"><span class="ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : esc(st))}" title="${esc(statusText)}">${esc(statusText)}</span></div>` +
+          `<div class="flow-sub"><span class="ovf-st-pill ${isLiveWorking ? 'working' : (isDone ? 'done' : esc(st))}" data-st-key="${esc(wStKey)}" title="${esc(statusText)}">${wStHtml}</span></div>` +
           `</div></div>` +
           `${quickActionsHtml(wm)}` +
           `</div>`;
@@ -5973,6 +6049,15 @@
     }
   });
   $('tasks-view')?.addEventListener('click', (e) => {
+    const modeBtn = e.target.closest('[data-tasks-mode]');
+    if (modeBtn) {
+      const nextMode = modeBtn.dataset.tasksMode === 'group' ? 'group' : 'status';
+      if (state.tasksMode !== nextMode) {
+        state.tasksMode = nextMode;
+        if (state.snap) renderTasks();
+      }
+      return;
+    }
     const filterBtn = e.target.closest('[data-tasks-filter]');
     if (filterBtn) {
       const next = filterBtn.dataset.tasksFilter || 'all';
