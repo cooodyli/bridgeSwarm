@@ -79,6 +79,7 @@
     // published) the pane falls back to the Board until the user picks a tab.
     tab: 'feed',
     tabChosen: false,
+    graphView: 'ops',
     autoPlayedSwarm: null,
     selectedMember: null,
     hoveredMember: null,
@@ -251,55 +252,76 @@
       return `${pre}<span class="mention channel${c.archived ? ' archived' : ''}" title="${esc(tip)}">@#${name}</span>`;
     });
   }
-  // Provider & Model Pendant (used in both Board chat headers and Team member cards).
-  const PROVIDER_ICONS = {
-    codex: '<svg class="mp-svg" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 1.2 13.7 4.5v6.9L8 14.8 2.3 11.4V4.5L8 1.2zm0 1.8L3.8 5.4v5.1L8 13l4.2-2.5V5.4L8 3zm0 2.1a2.9 2.9 0 1 1 0 5.8 2.9 2.9 0 0 1 0-5.8z"/></svg>',
-    agy: '<svg class="mp-svg" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 1.2c.5 3.6 3.2 6.3 6.8 6.8-3.6.5-6.3 3.2-6.8 6.8-.5-3.6-3.2-6.3-6.8-6.8C4.8 7.5 7.5 4.8 8 1.2z"/></svg>',
-    claude: '<svg class="mp-svg" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="currentColor" d="M8 1.2a.8.8 0 0 1 .8.8v3.6l2.55-2.55a.8.8 0 1 1 1.13 1.13L9.93 6.73l3.6.01a.8.8 0 1 1 0 1.6l-3.6-.01 2.55 2.55a.8.8 0 1 1-1.13 1.13L8.8 9.46V13.8a.8.8 0 1 1-1.6 0V9.46l-2.55 2.55a.8.8 0 1 1-1.13-1.13l2.55-2.55-3.6.01a.8.8 0 1 1 0-1.6l3.6-.01L3.52 4.18a.8.8 0 1 1 1.13-1.13L7.2 5.6V2a.8.8 0 0 1 .8-.8z"/></svg>',
-    cli: '<svg class="mp-svg" viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M2.8 4.5 6.4 8l-3.6 3.5M8.2 11.5h5"/></svg>',
-  };
+  // Authentic T3 Code Provider Icons & Calm Model Pendant
+  // (used in Board chat headers, Swarm Ops unit nodes, and Team member cards).
+  const OPENAI_LOGO_PATH = 'M252.794 108.802C289.191 99.0484 326.265 110.305 351.148 135.135C385.113 126.072 422.85 134.862 449.492 161.505C476.136 188.149 484.925 225.888 475.862 259.85V259.854C500.696 284.735 511.95 321.81 502.198 358.207C492.447 394.602 464.161 421.084 430.215 430.217C421.083 464.162 394.603 492.448 358.206 502.199C321.812 511.951 284.734 500.693 259.852 475.864C225.887 484.927 188.15 476.137 161.507 449.495C134.864 422.851 126.073 385.111 135.136 351.149C110.304 326.266 99.0496 289.192 108.801 252.795C118.552 216.4 146.84 189.918 180.784 180.785C189.917 146.841 216.396 118.553 252.794 108.802ZM374.292 407.145C374.292 411.271 372.092 415.086 368.517 417.148L283.723 466.102C302.487 480.585 327.555 486.459 352.217 479.852C386.997 470.532 410.068 439.312 410.555 405.006V317.717C410.555 315.08 409.125 312.621 406.843 311.303L374.292 292.509V407.145ZM251.868 415.897C248.296 417.959 243.893 417.959 240.317 415.897L155.526 366.942C152.366 390.436 159.811 415.08 177.866 433.136H177.863C203.325 458.594 241.896 462.962 271.85 446.232L347.449 402.586C349.735 401.268 351.148 398.8 351.148 396.163V358.579L251.868 415.897ZM368.602 220.628C366.319 219.309 363.474 219.318 361.191 220.637L328.641 239.431L427.921 296.749C431.496 298.811 433.697 302.627 433.697 306.752V404.661C455.622 395.654 473.244 376.881 479.851 352.218C489.169 317.442 473.668 281.85 444.201 264.274L368.602 220.628ZM177.303 206.34C155.377 215.348 137.756 234.122 131.148 258.783C121.832 293.561 137.331 329.153 166.799 346.727L242.398 390.373C244.68 391.692 247.525 391.684 249.807 390.366L282.357 371.572L183.078 314.253C179.504 312.189 177.303 308.375 177.303 304.251V206.34ZM259.849 279.145V331.858L305.5 358.213L351.15 331.858V279.145L305.5 252.789L259.849 279.145ZM327.276 144.9C308.512 130.418 283.445 124.543 258.782 131.15C224.002 140.471 200.931 171.691 200.445 205.995V293.286C200.445 295.923 201.875 298.381 204.158 299.7L236.707 318.493V203.856C236.707 199.731 238.909 195.916 242.483 193.853L327.276 144.9ZM433.137 177.867C407.675 152.407 369.103 148.038 339.149 164.769L263.55 208.415C261.265 209.734 259.852 212.202 259.852 214.838V252.423L359.132 195.105C362.703 193.041 367.108 193.041 370.682 195.105L455.473 244.06C458.635 220.567 451.189 195.922 433.135 177.867H433.137Z';
+  const CLAUDE_LOGO_PATH = 'm50.228 170.321 50.357-28.257.843-2.463-.843-1.361h-2.462l-8.426-.518-28.775-.778-24.952-1.037-24.175-1.296-6.092-1.297L0 125.796l.583-3.759 5.12-3.434 7.324.648 16.202 1.101 24.304 1.685 17.629 1.037 26.118 2.722h4.148l.583-1.685-1.426-1.037-1.101-1.037-25.147-17.045-27.22-18.017-14.258-10.37-7.713-5.25-3.888-4.925-1.685-10.758 7-7.713 9.397.649 2.398.648 9.527 7.323 20.35 15.75L94.817 91.9l3.889 3.24 1.555-1.102.195-.777-1.75-2.917-14.453-26.118-15.425-26.572-6.87-11.018-1.814-6.61c-.648-2.723-1.102-4.991-1.102-7.778l7.972-10.823L71.42 0 82.05 1.426l4.472 3.888 6.61 15.101 10.694 23.786 16.591 32.34 4.861 9.592 2.592 8.879.973 2.722h1.685v-1.556l1.36-18.211 2.528-22.36 2.463-28.776.843-8.1 4.018-9.722 7.971-5.25 6.222 2.981 5.12 7.324-.713 4.73-3.046 19.768-5.962 30.98-3.889 20.739h2.268l2.593-2.593 10.499-13.934 17.628-22.036 7.778-8.749 9.073-9.657 5.833-4.601h11.018l8.1 12.055-3.628 12.443-11.342 14.388-9.398 12.184-13.48 18.147-8.426 14.518.778 1.166 2.01-.194 30.46-6.481 16.462-2.982 19.637-3.37 8.88 4.148.971 4.213-3.5 8.62-20.998 5.184-24.628 4.926-36.682 8.685-.454.324.519.648 16.526 1.555 7.065.389h17.304l32.21 2.398 8.426 5.574 5.055 6.805-.843 5.184-12.962 6.611-17.498-4.148-40.83-9.721-14-3.5h-1.944v1.167l11.666 11.406 21.387 19.314 26.767 24.887 1.36 6.157-3.434 4.86-3.63-.518-23.526-17.693-9.073-7.972-20.545-17.304h-1.36v1.814l4.73 6.935 25.017 37.59 1.296 11.536-1.814 3.76-6.481 2.268-7.13-1.297-14.647-20.544-15.1-23.138-12.185-20.739-1.49.843-7.194 77.448-3.37 3.953-7.778 2.981-6.48-4.925-3.436-7.972 3.435-15.749 4.148-20.544 3.37-16.333 3.046-20.285 1.815-6.74-.13-.454-1.49.194-15.295 20.999-23.267 31.433-18.406 19.702-4.407 1.75-7.648-3.954.713-7.064 4.277-6.286 25.47-32.405 15.36-20.092 9.917-11.6-.065-1.686h-.583L44.07 198.125l-12.055 1.555-5.185-4.86.648-7.972 2.463-2.593 20.35-13.999-.064.065Z';
 
-  function shortModelName(model) {
-    const m = String(model || '').trim();
-    if (!m) return '';
-    return m
-      .replace(/^models\//i, '')
-      .replace(/^anthropic\//i, '')
-      .replace(/^openai\//i, '')
-      .replace(/^google\//i, '')
-      .replace(/^claude-/i, '')
-      .replace(/^gemini-/i, 'gemini-')
-      .replace(/-preview$/i, '')
-      .slice(0, 24);
+  // Crisp vector Antigravity rainbow-gradient arch "A" mark (matching T3 Code's AntigravityIcon).
+  let agyGradSeq = 0;
+  function providerIconSvg(kind, size = 13) {
+    if (kind === 'codex') {
+      return `<svg class="mp-svg mp-svg-codex" viewBox="100 100 411 411" width="${size}" height="${size}" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" clip-rule="evenodd" d="${OPENAI_LOGO_PATH}"/></svg>`;
+    }
+    if (kind === 'claude') {
+      return `<svg class="mp-svg mp-svg-claude" viewBox="0 0 256 257" width="${size}" height="${size}" aria-hidden="true"><path fill="#d97757" d="${CLAUDE_LOGO_PATH}"/></svg>`;
+    }
+    if (kind === 'agy') {
+      const gid = `agy-g-${++agyGradSeq}`;
+      return `<svg class="mp-svg mp-svg-agy" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" aria-hidden="true">` +
+        `<defs><linearGradient id="${gid}" x1="3" y1="20" x2="21" y2="4" gradientUnits="userSpaceOnUse">` +
+        `<stop offset="0%" stop-color="#34a853"/><stop offset="32%" stop-color="#4285f4"/><stop offset="68%" stop-color="#fbbc05"/><stop offset="100%" stop-color="#ea4335"/>` +
+        `</linearGradient></defs>` +
+        `<path d="M4.2 19.6C6.4 13.8 9.2 4.6 12 4.6c2.8 0 5.6 9.2 7.8 15 .45 1.15-.65 2.15-1.75 1.55-2.15-1.15-4.1-2.55-6.05-2.55s-3.9 1.4-6.05 2.55c-1.1.6-2.2-.4-1.75-1.55z" fill="url(#${gid})"/>` +
+        `</svg>`;
+    }
+    return `<svg class="mp-svg mp-svg-cli" viewBox="0 0 16 16" width="${size}" height="${size}" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M3 4.5 6.5 8 3 11.5M8.5 11.5h4.5"/></svg>`;
+  }
+
+  function formatModelLabel(model) {
+    let s = String(model || '').trim();
+    if (!s) return '';
+    // Strip redundant provider/vendor prefixes since the authentic icon already identifies the provider.
+    s = s
+      .replace(/^(?:codex|openai|antigravity|agy|anthropic|claude|google|models)\//i, '')
+      .replace(/-preview$/i, '');
+    if (/^gpt-/i.test(s)) {
+      return 'GPT-' + s.slice(4).split('-').map((p) => (p ? p.charAt(0).toUpperCase() + p.slice(1) : '')).join('-');
+    }
+    if (/^o[134](?:-|$)/i.test(s)) {
+      return s.toLowerCase();
+    }
+    if (/^gemini-/i.test(s)) {
+      return s.split('-').map((p) => (p ? p.charAt(0).toUpperCase() + p.slice(1) : '')).join(' ');
+    }
+    if (/^claude-/i.test(s)) {
+      return s.slice(7).split('-').map((p) => (p ? p.charAt(0).toUpperCase() + p.slice(1) : '')).join(' ');
+    }
+    return s.split('-').map((p) => (p ? p.charAt(0).toUpperCase() + p.slice(1) : '')).join(' ');
   }
 
   function classifyProvider(model, driver) {
     const raw = `${model || ''} ${driver || ''}`.toLowerCase();
     if (/(?:codex|openai|\bgpt[\w.-]*|\bo[134](?:-[\w.-]+)?)/.test(raw)) {
-      const m = shortModelName(model);
-      return { cls: 'codex', provider: 'Codex', label: m ? `Codex · ${m}` : 'Codex' };
+      return { cls: 'codex', provider: 'OpenAI' };
     }
     if (/(?:antigravity|\bagy\b|gemini)/.test(raw)) {
-      const m = shortModelName(model);
-      return { cls: 'agy', provider: 'AGY', label: m ? `AGY · ${m}` : 'AGY' };
+      return { cls: 'agy', provider: 'Antigravity' };
     }
     if (/(?:claude|anthropic|sonnet|opus|haiku)/.test(raw)) {
-      const m = shortModelName(model);
-      return { cls: 'claude', provider: 'Claude', label: m ? `Claude · ${m}` : 'Claude' };
+      return { cls: 'claude', provider: 'Claude' };
     }
-    const m = shortModelName(model);
-    const drv = String(driver || '').trim().toUpperCase();
-    const label = m ? (drv && drv !== 'T3' ? `${drv} · ${m}` : m) : (drv || 'CLI');
-    return { cls: 'cli', provider: drv || 'CLI', label };
+    return { cls: 'cli', provider: '' };
   }
 
   function renderModelPendant(model, driver) {
-    if (!model && !driver) return '';
+    const label = formatModelLabel(model);
+    if (!label) return '';
     const info = classifyProvider(model, driver);
-    const title = [info.provider, model, driver ? `driver: ${driver}` : ''].filter(Boolean).join(' · ');
-    return `<span class="model-pendant mp-${info.cls}" title="${esc(title)}" data-provider="${info.cls}">${PROVIDER_ICONS[info.cls]}<span class="mp-label">${esc(info.label)}</span></span>`;
+    const title = [info.provider, model].filter(Boolean).join(' · ');
+    return `<span class="model-pendant" title="${esc(title)}" data-provider="${info.cls}">${providerIconSvg(info.cls, 13)}<span class="mp-label">${esc(label)}</span></span>`;
   }
-  window.SwarmUI = { renderModelPendant };
+  window.SwarmUI = { renderModelPendant, providerIconSvg };
 
   function highlightMentions(html) {
     html = highlightChannelMentions(html);
@@ -337,8 +359,8 @@
 
   function highlightStatusTags(html) {
     return html
-      .replace(/(^|[\s(>])\[done\](?=$|[\s.,;:!?<)])/gi, '$1<span class="msg-tag msg-tag-done">done</span>')
-      .replace(/(^|[\s(>])\[stall\](?=$|[\s.,;:!?<)])/gi, '$1<span class="msg-tag msg-tag-stall">stall</span>');
+      .replace(/(^|[\s(>])\[done\](?=$|[\s.,;:!?<)])/gi, '$1<span class="msg-tag msg-tag-done">✓ Done</span>')
+      .replace(/(^|[\s(>])\[stall\](?=$|[\s.,;:!?<)])/gi, '$1<span class="msg-tag msg-tag-stall">Stall</span>');
   }
 
   function applySearchHighlight(html, query) {
@@ -551,6 +573,7 @@
     state.autoPlayedSwarm = null;
     state.selectedMember = null;
     state.hoveredMember = null;
+    opsCustomPos.clear();
     flushHistoryWaiters();
     Object.assign(state, freshCaches());
     $('f-agent').value = '';
@@ -1347,16 +1370,18 @@
       ? `<div class="chat-av-col"><time class="chat-gutter-ts" datetime="${dt}" title="${tsTitle}">${esc(fmtClock(t))}</time></div>`
       : `<div class="chat-av-col"><span class="chat-av" style="--av:${esc(color)}" aria-hidden="true">${initial}${statusDot}</span></div>`;
     const pendant = mem ? renderModelPendant(mem.model, mem.driver) : '';
-    const roleBadge = role
-      ? `<span class="msg-role-badge role-${esc(role)}">${esc(role)}</span>`
-      : '';
+    // Only show subtle Lead/Monitor/Narrator tag; omit redundant "worker" badge.
+    const roleTag = isCoord
+      ? '<span class="chat-role-tag is-lead">Lead</span>'
+      : (role === 'monitor' || role === 'narrator'
+          ? `<span class="chat-role-tag">${esc(role)}</span>`
+          : '');
     const head = grouped ? '' : `<header class="msg-head chat-head">
             <span class="msg-who chat-who">
               <button type="button" class="msg-author chat-author" data-mention-filter="${esc(m.agent)}" ${onRoster ? `title="Filter by ${esc(m.agent)}"` : 'title="Not on the roster"'}>${esc(m.agent)}</button>
+              ${roleTag}
               ${pendant}
-              ${roleBadge}
               ${channelChipHtml(m)}
-              ${recipientsHtml(m)}
               ${!onRoster ? '<span class="msg-note">not on roster</span>' : ''}
             </span>
             <span class="chat-meta-right">
@@ -1364,6 +1389,17 @@
               <time class="ts" datetime="${dt}" title="${tsTitle}">${esc(fmtClock(t))}</time>
             </span>
           </header>`;
+    // Dedicated, unmistakable @recipient addressing pills at the start of the message.
+    const toPills = [];
+    for (const target of targets) {
+      toPills.push(`<button type="button" class="to-pill" data-mention-filter="${esc(target)}" title="Addressed to ${esc(target)} · click to filter">@${esc(target)}</button>`);
+    }
+    if (m.all) {
+      toPills.push('<span class="to-pill is-all" title="Broadcast to all members">@all</span>');
+    }
+    const toRow = toPills.length
+      ? `<div class="chat-to-row" aria-label="Addressed to">${toPills.join('')}</div>`
+      : '';
     const bodyText = targets.length || m.all ? stripLeadingMentions(m.text) : m.text;
     const groupedSeq = grouped
       ? `<span class="chat-grouped-meta"><button type="button" class="chat-seq-chip" data-seq-ref="${m.seq}" title="${tsTitle}">#${m.seq}</button></span>`
@@ -1375,6 +1411,7 @@
             ${head}
             <div class="msg-bubble ${isCoord ? 'is-coordinator' : ''}">
               ${groupedSeq}
+              ${toRow}
               <div class="msg-body md ${open ? 'open' : ''}">${md(bodyText, searchQuery)}</div>
               <button type="button" class="msg-more hidden" data-testid="swarm-message-more" aria-expanded="${open}">${open ? 'Show less' : 'Show more'}</button>
             </div>
@@ -1642,7 +1679,11 @@
       const status = m.killed ? 'killed' : (m.status || 'waiting');
       const selected = state.selectedMember === m.name;
       const pendant = renderModelPendant(m.model, m.driver);
-      const roleBadge = m.role ? `<span class="msg-role-badge role-${esc(m.role)}">${esc(m.role)}</span>` : '';
+      const roleTag = m.role === 'coordinator'
+        ? '<span class="chat-role-tag is-lead">Lead</span>'
+        : (m.role === 'monitor' || m.role === 'narrator'
+            ? `<span class="chat-role-tag">${esc(m.role)}</span>`
+            : '');
       const actText = m.activity && !m.killed
         ? `<span class="tm-activity" title="${esc(m.activity)}">${esc(m.activity)}</span>`
         : '';
@@ -1660,7 +1701,7 @@
           <div class="tm-info">
             <div class="tm-top">
               <span class="tm-name">${esc(m.name)}</span>
-              ${roleBadge}
+              ${roleTag}
               ${pendant}
               <span class="tm-status ${esc(status)}"><span class="tm-status-dot"></span>${esc(statusLabel(status))}</span>
             </div>
@@ -1688,13 +1729,14 @@
       card?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     if (focusGraph && state.selectedMember) {
-      if (state.graphView !== 'mentions') {
-        state.graphView = 'mentions';
+      if (state.graphView === 'hive') {
+        state.graphView = 'ops';
         renderGraph();
       } else {
         applyGraphHighlight(state.selectedMember);
       }
-      const node = $('graph')?.querySelector(`.node[data-member="${CSS.escape(state.selectedMember)}"]`);
+      const node = ($('ops-canvas')?.querySelector(`.ops-unit[data-member="${CSS.escape(state.selectedMember)}"]`)) ||
+        $('graph')?.querySelector(`.node[data-member="${CSS.escape(state.selectedMember)}"]`);
       if (node) {
         node.classList.add('focus-pulse');
         setTimeout(() => node.classList.remove('focus-pulse'), 800);
@@ -1703,6 +1745,38 @@
   }
 
   function applyGraphHighlight(activeName) {
+    // Sync highlight/dim on both Swarm Ops canvas and Mentions SVG.
+    const opsStage = $('ops-canvas')?.querySelector('.ops-stage');
+    if (opsStage) {
+      if (!activeName) {
+        opsStage.classList.remove('has-focus');
+        opsStage.querySelectorAll('.ops-unit, .ops-arc').forEach((el) => {
+          el.classList.remove('hl', 'dimmed', 'selected');
+        });
+        if (state.selectedMember) {
+          opsStage.querySelector(`.ops-unit[data-member="${CSS.escape(state.selectedMember)}"]`)?.classList.add('selected');
+        }
+      } else {
+        const connected = new Set([activeName]);
+        opsStage.classList.add('has-focus');
+        opsStage.querySelectorAll('.ops-arc').forEach((el) => {
+          const match = el.dataset.from === activeName || el.dataset.to === activeName;
+          el.classList.toggle('hl', match);
+          el.classList.toggle('dimmed', !match);
+          if (match) {
+            connected.add(el.dataset.from);
+            connected.add(el.dataset.to);
+          }
+        });
+        opsStage.querySelectorAll('.ops-unit').forEach((el) => {
+          const name = el.dataset.member;
+          el.classList.toggle('selected', name === state.selectedMember);
+          el.classList.toggle('hl', connected.has(name));
+          el.classList.toggle('dimmed', !connected.has(name));
+        });
+      }
+    }
+
     const svg = $('graph');
     if (!svg) return;
     if (!activeName) {
@@ -1734,6 +1808,10 @@
     });
   }
 
+  // Custom dragged node positions for the Swarm Ops canvas (reset on Fit or swarm change).
+  const opsCustomPos = new Map();
+  let opsDrag = null;
+
   // Flexible viewport (zoom + pan + fit) for Team graph canvas.
   const viewport = { scale: 1, tx: 0, ty: 0, dragging: false, moved: false, startX: 0, startY: 0, origTx: 0, origTy: 0 };
   function applyViewport() {
@@ -1757,11 +1835,15 @@
     viewport.scale = next;
     applyViewport();
   }
-  function fitViewport() {
+  function fitViewport(resetNodes = false) {
     viewport.scale = 1;
     viewport.tx = 0;
     viewport.ty = 0;
     applyViewport();
+    if (resetNodes && opsCustomPos.size) {
+      opsCustomPos.clear();
+      if (state.snap && state.tab === 'team') renderGraph();
+    }
   }
 
   // Pill width that fits status dot + label (12px medium is ~6.8px a character).
@@ -1970,17 +2052,210 @@
     return acc.snapshot({ replaying });
   }
 
+  function opsArcPath(a, b) {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const curve = Math.min(34, dist * 0.14);
+    const mx = (a.x + b.x) / 2 - (dy / dist) * curve;
+    const my = (a.y + b.y) / 2 + (dx / dist) * curve;
+    return { d: `M${a.x.toFixed(1)},${a.y.toFixed(1)} Q${mx.toFixed(1)},${my.toFixed(1)} ${b.x.toFixed(1)},${b.y.toFixed(1)}`, mx, my };
+  }
+
+  function workerDoneSet(msgs) {
+    const done = new Set();
+    const re = /^(?:@[A-Za-z0-9_-]+[\s,:–—-]*)*(?:\*\*|\*|`|_)?\[done\]/i;
+    for (const m of msgs) {
+      if (m && !isControl(m) && re.test(String(m.text || ''))) done.add(m.agent);
+    }
+    return done;
+  }
+
+  function renderOps(s, all, { replaying, upto, expandAll, hideInactive }) {
+    const container = $('ops-canvas');
+    const maneuverEl = $('ops-maneuver');
+    if (!container) return;
+
+    const wrap = $('team-canvas-wrap');
+    const width = Math.max((wrap?.clientWidth || 0) - 2, 420);
+    const height = Math.max(Math.min(wrap?.clientHeight || 360, 520), 320);
+
+    const g = buildGraphState(s, all, { replaying, upto, expandAll, hideInactive, width });
+    const { nodes, edges, current, curTargets, max, isCur } = g;
+
+    const coordNode = nodes.find((n) => n.m?.role === 'coordinator' || n.id === 'coordinator') || nodes[0] || null;
+    const workerNodes = nodes.filter((n) => n !== coordNode);
+
+    // Group workers subtly by plan.threads order when present.
+    const threadOrder = new Map();
+    const planThreads = Array.isArray(s.plan?.threads) ? s.plan.threads : [];
+    planThreads.forEach((th, ti) => {
+      for (const task of th.tasks || []) threadOrder.set(task, ti);
+    });
+    if (threadOrder.size) {
+      workerNodes.sort((a, b) => (threadOrder.get(a.id) ?? 999) - (threadOrder.get(b.id) ?? 999) || a.id.localeCompare(b.id));
+    }
+
+    const cx = width / 2;
+    const cy = height / 2;
+    const rx = Math.max(120, Math.min(width * 0.36, 260));
+    const ry = Math.max(88, Math.min(height * 0.34, 155));
+
+    const pos = new Map();
+    if (coordNode) {
+      const custom = opsCustomPos.get(coordNode.id);
+      pos.set(coordNode.id, custom ? { x: custom.x, y: custom.y } : { x: cx, y: cy });
+    }
+    workerNodes.forEach((n, idx) => {
+      const custom = opsCustomPos.get(n.id);
+      if (custom) {
+        pos.set(n.id, { x: custom.x, y: custom.y });
+      } else {
+        const angle = -Math.PI / 2 + (2 * Math.PI * idx) / Math.max(1, workerNodes.length);
+        pos.set(n.id, { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) });
+      }
+    });
+
+    // Mission progress for the Command Core circular ring.
+    const shownMsgs = replaying ? all.slice(0, upto) : all;
+    const doneWorkers = workerDoneSet(shownMsgs);
+    const activeWorkers = (s.members || []).filter((m) => m.role !== 'coordinator' && !isRoleWorker(m.name));
+    const totalW = activeWorkers.length;
+    const doneW = activeWorkers.filter((m) => doneWorkers.has(m.name) || m.killed).length;
+    const pct = totalW > 0 ? doneW / totalW : 0;
+    const ringR = 14;
+    const ringC = 2 * Math.PI * ringR;
+    const ringDash = (ringC * pct).toFixed(1);
+
+    const animateCur = !!current && current.seq !== replay.animatedSeq;
+    replay.animatedSeq = current ? current.seq : null;
+    const newEdgeKeys = state.newEdgeKeys;
+    state.newEdgeKeys = new Set();
+
+    // Hairline concentric architectural orbit guides (no spinning radar, no neon glow).
+    const orbitGuides = `
+      <ellipse class="ops-orbit" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${rx.toFixed(1)}" ry="${ry.toFixed(1)}"/>
+      <ellipse class="ops-orbit inner" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" rx="${(rx * 0.52).toFixed(1)}" ry="${(ry * 0.52).toFixed(1)}"/>
+    `;
+
+    let arcsSvg = '';
+    let dotsSvg = '';
+    let curIdx = 0;
+    for (const [k, e] of edges) {
+      const [from, to] = k.split('>');
+      const a = pos.get(from);
+      const b = pos.get(to);
+      if (!a || !b) continue;
+      const n = e.direct + e.viaAll;
+      const { d } = opsArcPath(a, b);
+      const sw = (1.1 + (1.6 * n) / max).toFixed(2);
+      const cur = isCur(from, to);
+      const pulse = replaying ? cur && animateCur : newEdgeKeys.has(k);
+      const arcId = cur ? `ops-cur-arc-${curIdx++}` : '';
+      arcsSvg += `<path ${arcId ? `id="${arcId}"` : ''} class="ops-arc ${e.direct ? '' : 'via-all'} ${cur ? 'cur' : ''} ${replaying && !cur ? 'past' : ''}" data-from="${esc(from)}" data-to="${esc(to)}" d="${d}" stroke-width="${sw}" marker-end="url(#ops-arrow)"/>`;
+      if (arcId && pulse) {
+        dotsSvg += `<circle class="ops-dot" r="3.2"><animateMotion class="dot-anim" dur="0.85s" begin="indefinite" fill="freeze"><mpath href="#${arcId}"/></animateMotion></circle>`;
+      } else if (arcId) {
+        dotsSvg += `<circle class="ops-dot" r="3" cx="${b.x.toFixed(1)}" cy="${b.y.toFixed(1)}"/>`;
+      }
+    }
+
+    const defs = '<marker id="ops-arrow" viewBox="0 0 10 10" refX="7.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ops-arrowhead" d="M1.5,2 L8.5,5 L1.5,8 z"/></marker>';
+
+    // Render sleek matte floating unit cards.
+    let unitsHtml = '';
+    for (const n of nodes) {
+      const p = pos.get(n.id);
+      if (!p) continue;
+      const m = memberOf(n.id) || n.m;
+      const isCore = n === coordNode;
+      const status = m?.killed ? 'killed' : (m?.status || 'waiting');
+      const isDone = !isCore && doneWorkers.has(n.id);
+      const provider = classifyProvider(m?.model, m?.driver);
+      const iconSvg = providerIconSvg(provider.cls, 15);
+      const hot = current && (n.id === current.agent || curTargets.has(n.id));
+      const selected = state.selectedMember === n.id;
+      const cls = [
+        'ops-unit',
+        isCore ? 'is-core' : '',
+        status === 'working' ? 'is-working' : '',
+        isDone ? 'is-done' : '',
+        status === 'killed' ? 'is-killed' : '',
+        hot ? 'hot' : '',
+        selected ? 'selected' : '',
+      ].filter(Boolean).join(' ');
+
+      const statusMark = isDone
+        ? '<span class="ops-status-check" title="Done">✓</span>'
+        : `<span class="ops-status-dot ${esc(status)}" title="${esc(statusLabel(status))}"></span>`;
+
+      const coreRing = isCore && totalW > 0
+        ? `<span class="ops-core-ring" title="${doneW}/${totalW} workers done">` +
+          `<svg width="34" height="34" viewBox="0 0 34 34" aria-hidden="true">` +
+          `<circle class="ops-ring-bg" cx="17" cy="17" r="${ringR}"/>` +
+          `<circle class="ops-ring-fg" cx="17" cy="17" r="${ringR}" stroke-dasharray="${ringDash} ${ringC.toFixed(1)}" transform="rotate(-90 17 17)"/>` +
+          `</svg><span class="ops-core-count">${doneW}/${totalW}</span></span>`
+        : '';
+
+      const subLine = m?.activity && status === 'working'
+        ? `<div class="ops-unit-sub">${esc(m.activity)}</div>`
+        : (m?.model ? `<div class="ops-unit-sub">${esc(formatModelLabel(m.model))}</div>` : '');
+
+      unitsHtml += `<div class="${cls}" data-member="${esc(n.id)}" data-conv="${esc(m?.conversation_id || '')}" style="left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px" title="${esc(n.id)} · ${esc(statusLabel(status))} (drag to move, click to focus)">` +
+        `<div class="ops-unit-row">${coreRing}<span class="ops-unit-icon">${iconSvg}</span><span class="ops-unit-name">${esc(n.id)}</span>${statusMark}</div>` +
+        `${subLine}` +
+        `</div>`;
+    }
+
+    container.innerHTML = `<div class="ops-stage" style="width:${width}px;height:${height}px">` +
+      `<svg class="ops-svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true"><defs>${defs}</defs>${orbitGuides}<g class="ops-arcs">${arcsSvg}</g><g class="ops-dots">${dotsSvg}</g></svg>` +
+      `${unitsHtml}` +
+      `</div>`;
+
+    container.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
+    applyGraphHighlight(state.hoveredMember || state.selectedMember);
+
+    // Floating maneuver caption (current replay message, or latest live message).
+    const capMsg = current || (all.length ? all[all.length - 1] : null);
+    if (maneuverEl) {
+      if (capMsg) {
+        const tgts = [...(capMsg.mentions || [])].filter((x) => x !== capMsg.agent);
+        const toLabel = tgts.length ? tgts.map((x) => `@${x}`).join(', ') : (capMsg.all ? '@all' : '');
+        const isDoneMsg = /^(?:@[A-Za-z0-9_-]+[\s,:–—-]*)*(?:\*\*|\*|`|_)?\[done\]/i.test(String(capMsg.text || ''));
+        maneuverEl.classList.remove('hidden');
+        maneuverEl.innerHTML = `<button type="button" class="ops-maneuver-btn" data-seq-ref="${capMsg.seq}" title="Jump to #${capMsg.seq} in Board">` +
+          `<span class="ops-mv-seq">#${capMsg.seq}</span>` +
+          `<span class="ops-mv-from">${esc(capMsg.agent)}</span>` +
+          (toLabel ? `<span class="ops-mv-arrow">→</span><span class="ops-mv-to">${esc(toLabel)}</span>` : '') +
+          (isDoneMsg ? '<span class="msg-tag msg-tag-done">✓ Done</span>' : '') +
+          `</button>`;
+      } else {
+        maneuverEl.classList.add('hidden');
+        maneuverEl.innerHTML = '';
+      }
+    }
+
+    renderReplayBar(all, upto, current);
+  }
+
   function renderGraph() {
     const s = state.snap;
     if (!s) return;
-    // The Graph tab has two views: the hive (hive.js: threads as cells, each
-    // worker where it works) and the mention graph below. The replay bar steps both.
-    // Shown before the graph is measured, so a view that was hidden gets its real width.
-    const hiveOn = state.graphView !== 'mentions' && !!window.SwarmHive?.map;
+    const view = state.graphView || 'ops';
+    const opsOn = view === 'ops';
+    const hiveOn = view === 'hive' && !!window.SwarmHive?.map;
+    const mentionsOn = !opsOn && !hiveOn;
+
+    $('tab-team').classList.toggle('ops-on', opsOn);
     $('tab-team').classList.toggle('hive-on', hiveOn);
+    $('tab-team').classList.toggle('mentions-on', mentionsOn);
+    if ($('ops-canvas')) $('ops-canvas').hidden = !opsOn;
+    if ($('ops-maneuver') && !opsOn) $('ops-maneuver').classList.add('hidden');
     $('hive').hidden = !hiveOn;
+    $('graph').style.display = mentionsOn ? '' : 'none';
+
     document.querySelectorAll('.gview-btn').forEach((b) => {
-      const on = (b.dataset.gview === 'hive') === hiveOn;
+      const on = b.dataset.gview === (opsOn ? 'ops' : hiveOn ? 'hive' : 'mentions');
       b.classList.toggle('on', on);
       b.setAttribute('aria-pressed', String(on));
     });
@@ -1991,6 +2266,12 @@
     if (state.tab === 'team' && (!hiveOn || replaying) &&
         state.messagesOffset > 0 && !state.historyInFlight && !state.historyQueued && !state.historyError) {
       void ensureFullHistory();
+    }
+    if (opsOn) {
+      const expandAll = $('g-all')?.checked || false;
+      const hideInactive = $('g-hide-inactive')?.checked || false;
+      renderOps(s, all, { replaying, upto, expandAll, hideInactive });
+      return;
     }
     if (hiveOn) {
       const cur = replaying && upto > 0 ? all[upto - 1] : null;
@@ -4110,10 +4391,80 @@
       selectTeamMember(card.dataset.member, { focusGraph: true });
     }
   });
-  // Zoom, pan & fit controls on the Team graph canvas.
+  // Zoom, pan, node-drag & fit controls on the Team graph canvas.
   $('graph-zoom-in')?.addEventListener('click', () => { cancelAutoPlay(); zoomViewport(1.2); });
   $('graph-zoom-out')?.addEventListener('click', () => { cancelAutoPlay(); zoomViewport(1 / 1.2); });
-  $('graph-zoom-fit')?.addEventListener('click', () => { cancelAutoPlay(); fitViewport(); });
+  $('graph-zoom-fit')?.addEventListener('click', () => { cancelAutoPlay(); fitViewport(true); });
+  $('ops-maneuver')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-seq-ref]');
+    if (btn) goToPost(Number(btn.dataset.seqRef));
+  });
+  const opsCanvas = $('ops-canvas');
+  if (opsCanvas) {
+    opsCanvas.addEventListener('mouseover', (e) => {
+      const unit = e.target.closest('.ops-unit[data-member]');
+      const name = unit?.dataset.member || null;
+      if (name !== state.hoveredMember) {
+        state.hoveredMember = name;
+        applyGraphHighlight(state.hoveredMember || state.selectedMember);
+      }
+    });
+    opsCanvas.addEventListener('mouseleave', () => {
+      if (state.hoveredMember !== null) {
+        state.hoveredMember = null;
+        applyGraphHighlight(state.selectedMember);
+      }
+    });
+    opsCanvas.addEventListener('pointerdown', (e) => {
+      const unit = e.target.closest('.ops-unit[data-member]');
+      if (!unit || e.button !== 0) return;
+      e.stopPropagation();
+      const name = unit.dataset.member;
+      const curX = parseFloat(unit.style.left) || 0;
+      const curY = parseFloat(unit.style.top) || 0;
+      opsDrag = { name, el: unit, startX: e.clientX, startY: e.clientY, origX: curX, origY: curY, moved: false };
+      unit.classList.add('dragging');
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!opsDrag) return;
+      const dx = (e.clientX - opsDrag.startX) / (viewport.scale || 1);
+      const dy = (e.clientY - opsDrag.startY) / (viewport.scale || 1);
+      if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+        opsDrag.moved = true;
+        cancelAutoPlay();
+      }
+      if (!opsDrag.moved) return;
+      const nx = opsDrag.origX + dx;
+      const ny = opsDrag.origY + dy;
+      opsCustomPos.set(opsDrag.name, { x: nx, y: ny });
+      opsDrag.el.style.left = `${nx.toFixed(1)}px`;
+      opsDrag.el.style.top = `${ny.toFixed(1)}px`;
+      // Live-update connected bezier arcs smoothly while dragging.
+      const stage = opsCanvas.querySelector('.ops-stage');
+      if (stage) {
+        const posOf = (member) => {
+          const el = stage.querySelector(`.ops-unit[data-member="${CSS.escape(member)}"]`);
+          return el ? { x: parseFloat(el.style.left) || 0, y: parseFloat(el.style.top) || 0 } : null;
+        };
+        stage.querySelectorAll('.ops-arc').forEach((arc) => {
+          if (arc.dataset.from !== opsDrag.name && arc.dataset.to !== opsDrag.name) return;
+          const a = posOf(arc.dataset.from);
+          const b = posOf(arc.dataset.to);
+          if (a && b) arc.setAttribute('d', opsArcPath(a, b).d);
+        });
+      }
+    });
+    window.addEventListener('pointerup', () => {
+      if (!opsDrag) return;
+      const finished = opsDrag;
+      opsDrag = null;
+      finished.el.classList.remove('dragging');
+      if (!finished.moved) {
+        cancelAutoPlay();
+        selectTeamMember(finished.name, { scrollMember: true });
+      }
+    });
+  }
   const canvasWrap = $('team-canvas-wrap');
   if (canvasWrap) {
     canvasWrap.addEventListener('wheel', (e) => {
@@ -4124,7 +4475,7 @@
       zoomViewport(factor, e.clientX, e.clientY);
     }, { passive: false });
     canvasWrap.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || e.target.closest('button, .graph-zoom-controls')) return;
+      if (e.button !== 0 || e.target.closest('button, .graph-zoom-controls, .ops-unit')) return;
       viewport.dragging = true;
       viewport.moved = false;
       viewport.startX = e.clientX;

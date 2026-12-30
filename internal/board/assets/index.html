@@ -133,7 +133,8 @@
               <span id="replay-label" class="replay-label"></span>
               <span class="spacer"></span>
               <div class="segmented" role="group" aria-label="Graph view">
-                <button type="button" id="gview-hive" data-gview="hive" class="gview-btn on" aria-pressed="true" title="Threads as cells, with each worker where it works">Hive</button>
+                <button type="button" id="gview-ops" data-gview="ops" class="gview-btn on" aria-pressed="true" title="Swarm Ops tactical command canvas">Ops</button>
+                <button type="button" id="gview-hive" data-gview="hive" class="gview-btn" aria-pressed="false" title="Threads as cells, with each worker where it works">Hive</button>
                 <button type="button" id="gview-mentions" data-gview="mentions" class="gview-btn" aria-pressed="false" title="Who @mentions whom">Mentions</button>
               </div>
               <label class="switch" title="Hide killed and inactive members from the graph">
@@ -160,13 +161,15 @@
           </div>
           <div id="team-canvas-wrap" class="team-canvas-wrap" data-testid="swarm-graph-canvas">
             <div id="team-viewport" class="team-viewport">
+              <div id="ops-canvas" class="ops-canvas" data-testid="swarm-ops"></div>
               <div id="hive" data-testid="swarm-hive"></div>
               <svg id="graph" class="graph" data-testid="swarm-graph" preserveAspectRatio="xMidYMin meet" role="img" aria-label="Who @mentions whom"></svg>
             </div>
+            <div id="ops-maneuver" class="ops-maneuver hidden" data-testid="swarm-ops-maneuver"></div>
             <div class="graph-zoom-controls" role="group" aria-label="Graph zoom controls" data-testid="swarm-graph-zoom">
               <button type="button" id="graph-zoom-in" class="zoom-btn" title="Zoom in" aria-label="Zoom in">+</button>
               <button type="button" id="graph-zoom-out" class="zoom-btn" title="Zoom out" aria-label="Zoom out">−</button>
-              <button type="button" id="graph-zoom-fit" class="zoom-btn fit" title="Reset zoom and pan" aria-label="Fit to view">Fit</button>
+              <button type="button" id="graph-zoom-fit" class="zoom-btn fit" title="Reset layout, zoom and pan" aria-label="Fit to view">Fit</button>
             </div>
           </div>
           <div class="graph-legend" aria-hidden="true">
