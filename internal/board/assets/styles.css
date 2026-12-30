@@ -193,7 +193,9 @@ pre code { padding: 0; background: none; }
 }
 .tab-count:empty { display: none; }
 
-.main { padding: 12px var(--inline) 32px; }
+html { scrollbar-gutter: stable; }
+.main { padding: 12px var(--inline) 32px; scrollbar-gutter: stable; }
+#tab-overview { scrollbar-gutter: stable; }
 .tab-body { display: none; }
 .tab-body.active { display: block; animation: fade-in 0.16s ease-out; }
 @keyframes fade-in { from { opacity: 0; } }

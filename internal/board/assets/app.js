@@ -1954,7 +1954,7 @@
         </div>
         <div class="tk-mode-seg" role="group" aria-label="Group tasks by" data-testid="tasks-mode-toggle">
           <button type="button" class="tk-mode-btn ${mode === 'status' ? 'active' : ''}" data-tasks-mode="status" aria-pressed="${mode === 'status'}">Status</button>
-          <button type="button" class="tk-mode-btn ${mode === 'group' ? 'active' : ''}" data-tasks-mode="group" aria-pressed="${mode === 'group'}">Group</button>
+          <button type="button" class="tk-mode-btn ${mode === 'group' ? 'active' : ''}" data-tasks-mode="group" aria-pressed="${mode === 'group'}">Thread</button>
         </div>
       </div>
       <div class="tk-filters" role="group" aria-label="Filter tasks">
@@ -5748,16 +5748,23 @@
       ovFlowWrap.classList.remove('panning');
       setTimeout(() => { ovFlow.moved = false; }, 0);
     });
-    // Re-center and re-fit whenever #ov-flow-wrap becomes visible or changes width.
+    // Re-center and re-fit whenever #ov-flow-wrap becomes visible or resizes meaningfully.
+    // Ignore detach ticks and small <=18px scrollbar-width jitters so toggling tasks never rescales.
     let ovFlowResizeRaf = 0;
     let ovFlowLastW = 0;
+    let ovFlowLastH = 0;
     new ResizeObserver(() => {
-      const w = ovFlowWrap.clientWidth;
-      if (w < 80 || w === ovFlowLastW) return;
+      if (!ovFlowCardEl?.isConnected) return;
+      const rect = ovFlowWrap.getBoundingClientRect();
+      const w = Math.round(rect.width);
+      const h = Math.round(rect.height);
+      if (w < 80) return;
+      if (ovFlowLastW > 0 && Math.abs(w - ovFlowLastW) <= 18 && Math.abs(h - ovFlowLastH) <= 18) return;
       ovFlowLastW = w;
+      ovFlowLastH = h;
       cancelAnimationFrame(ovFlowResizeRaf);
       ovFlowResizeRaf = requestAnimationFrame(() => {
-        if (state.snap && state.tab === 'overview') renderOverviewFlow();
+        if (ovFlowCardEl?.isConnected && state.snap && state.tab === 'overview') renderOverviewFlow();
       });
     }).observe(ovFlowWrap);
   }
@@ -5782,7 +5789,10 @@
         try {
           ovFlowCardEl.classList.remove('hidden');
           mountOverviewFlowBelowGoal();
-          if (state.tab === 'overview') renderOverviewFlow();
+          // Preserve exact existing zoom/pan/scale: only render if canvas is empty.
+          if (state.tab === 'overview' && !$('ov-flow-canvas')?.querySelector('.ovf-stage')) {
+            renderOverviewFlow();
+          }
         } finally {
           ovFlowReattaching = false;
         }
