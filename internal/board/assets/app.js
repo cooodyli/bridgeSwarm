@@ -1503,7 +1503,7 @@
       : '';
     const head = grouped ? '' : `<header class="msg-head chat-head">
             <span class="msg-who chat-who">
-              <button type="button" class="msg-author chat-author" data-mention-filter="${esc(m.agent)}" ${onRoster ? `title="Filter by ${esc(m.agent)}"` : 'title="Not on the roster"'}>${esc(m.agent)}</button>
+              <button type="button" class="msg-author chat-author${isCoord ? ' coord-name' : ''}" data-mention-filter="${esc(m.agent)}" ${onRoster ? `title="Filter by ${esc(m.agent)}"` : 'title="Not on the roster"'}>${esc(m.agent)}</button>
               ${roleTag}
               ${pendant}
               ${channelChipHtml(m)}
@@ -2171,7 +2171,7 @@
           const nextCls = `tm-card mt-card ${c.isRoot ? 'mt-root-card mt-coord' : ''} ${c.stateCls}`;
           if (el.className !== nextCls) el.className = nextCls;
           const nameEl = el.querySelector('.tm-name');
-          const nextNameCls = `tm-name state-name ${c.stateCls}`;
+          const nextNameCls = `tm-name state-name ${c.stateCls}${c.isRoot ? ' coord-name' : ''}`;
           if (nameEl && nameEl.className !== nextNameCls) nameEl.className = nextNameCls;
           const stEl = el.querySelector('.mt-st');
           if (stEl) {
@@ -2263,7 +2263,7 @@
         <div class="mt-body">
           <div class="mt-row-1">
             <div class="mt-id-group">
-              <span class="tm-name state-name ${c.stateCls}">@${esc(m.name)}</span>
+              <span class="tm-name state-name ${c.stateCls}${isRoot ? ' coord-name' : ''}">@${esc(m.name)}</span>
               ${roleTag}
               ${statusPill}
             </div>
@@ -5173,7 +5173,7 @@
         const cCountStr = String(msgCounts.get(coord.name) || 0);
         if (cntEl && cntEl.textContent !== cCountStr) cntEl.textContent = cCountStr;
         const nameEl = coordEl.querySelector('.flow-name');
-        if (nameEl) nameEl.className = `flow-name state-name ${cStateCls}`;
+        if (nameEl) nameEl.className = `flow-name state-name ${cStateCls} coord-name`;
         const subEl = coordEl.querySelector('.flow-sub-text');
         if (subEl && subEl.dataset.subKey !== cSubKey) {
           subEl.dataset.subKey = cSubKey;
@@ -5236,7 +5236,7 @@
         `<div class="flow-card-body">` +
         `${renderBeeAvatar(coord.name, cStatus, { small: true, showProvider: true })}` +
         `<div class="flow-card-info">` +
-        `<div class="flow-card-top"><span class="flow-name state-name ${cStateCls}">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
+        `<div class="flow-card-top"><span class="flow-name state-name ${cStateCls} coord-name">${esc(coord.name)}</span><span class="flow-count">${msgCounts.get(coord.name) || 0}</span></div>` +
         `<div class="flow-sub"><span class="flow-sub-text" data-sub-key="${esc(cSubKey)}">${cSubHtml}</span></div>` +
         `<div class="flow-prog-row"><div class="flow-prog-track"><div class="flow-prog-fill" style="width:${cPct}%"></div></div><span class="flow-prog-label">${doneW}/${totalW}</span></div>` +
         `</div></div>` +
