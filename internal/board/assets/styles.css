@@ -686,11 +686,16 @@ body {
 }
 .ov-flow-wrap.panning { cursor: grabbing; }
 .ov-flow-viewport {
-  transform-origin: 0 0;
-  will-change: transform;
+  position: absolute;
+  inset: 0;
 }
-.ovf-stage { position: relative; isolation: isolate; }
-.ovf-svg { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: rgba(100, 116, 139, 0.72); }
+.ov-flow-canvas,
+.ovf-stage {
+  position: absolute;
+  inset: 0;
+  isolation: isolate;
+}
+.ovf-svg { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; color: rgba(100, 116, 139, 0.72); }
 :root[data-theme="dark"] .ovf-svg { color: rgba(148, 163, 184, 0.68); }
 
 .ovf-orbit { fill: none; stroke: var(--sw-fg); opacity: 0.055; stroke-width: 1; stroke-dasharray: 3 5; }
@@ -1073,7 +1078,7 @@ body {
   white-space: nowrap;
 }
 :root[data-theme="dark"] .tk-assignee { background: rgba(255, 255, 255, 0.07); }
-.tk-assignee-bee { width: 16px; height: 16px; image-rendering: pixelated; display: block; }
+.tk-assignee-bee { width: 18px; height: 15px; image-rendering: pixelated; display: block; }
 .tk-assignee-name { font-size: 11.5px; font-weight: 500; color: var(--sw-fg); line-height: 1; }
 
 .tk-excerpt {

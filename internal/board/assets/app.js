@@ -164,7 +164,7 @@
   function renderModelPendant(model, driver) {
     const label = Bees.formatModelLabel(model);
     if (!label) return '';
-    const prov = Bees.classifyProvider(model, driver);
+    const prov = Bees.classifyProvider(model, driver, state.snap?.origin || '');
     return `<span class="model-pendant" title="${esc(prov.label + ' · ' + (model || label))}">` +
       `${Bees.providerIconSvg(prov.cls, 12)}` +
       `<span class="mp-label">${esc(label)}</span>` +
@@ -580,9 +580,35 @@
   }
 
   function ovFlowApplyViewport() {
-    const vp = $('ov-flow-viewport');
-    if (!vp) return;
-    vp.style.transform = `translate(${ovFlow.tx.toFixed(1)}px, ${ovFlow.ty.toFixed(1)}px) scale(${ovFlow.scale.toFixed(3)})`;
+    const wrap = $('ov-flow-wrap');
+    const stage = $('ov-flow-canvas')?.querySelector('.ovf-stage');
+    if (!wrap || !stage) return;
+    const s = Math.max(0.45, Math.min(2.4, ovFlow.scale || 1));
+    const tx = ovFlow.tx || 0;
+    const ty = ovFlow.ty || 0;
+    const wrapW = Math.max(320, wrap.clientWidth || 720);
+    const wrapH = Math.max(300, wrap.clientHeight || 440);
+
+    // Crisp vector SVG scaling via viewBox (zero raster blur at any zoom level).
+    const svg = stage.querySelector('.ovf-svg');
+    if (svg) {
+      svg.setAttribute('width', String(wrapW));
+      svg.setAttribute('height', String(wrapH));
+      const vbX = (-tx / s).toFixed(2);
+      const vbY = (-ty / s).toFixed(2);
+      const vbW = (wrapW / s).toFixed(2);
+      const vbH = (wrapH / s).toFixed(2);
+      svg.setAttribute('viewBox', `${vbX} ${vbY} ${vbW} ${vbH}`);
+    }
+
+    // Razor-sharp HTML node cards: position in screen space + CSS zoom (NO transform: scale).
+    stage.querySelectorAll('.ovf-card[data-x]').forEach((card) => {
+      const wx = Number(card.dataset.x) || 0;
+      const wy = Number(card.dataset.y) || 0;
+      card.style.zoom = s.toFixed(4);
+      card.style.left = `${(wx + tx / s).toFixed(2)}px`;
+      card.style.top = `${(wy + ty / s).toFixed(2)}px`;
+    });
   }
 
   function ovFlowFit() {
@@ -1031,7 +1057,7 @@
     const renderFloatingModel = (m) => {
       const lbl = Bees.formatModelLabel(m.model);
       if (!lbl) return '';
-      const prov = Bees.classifyProvider(m.model, m.driver);
+      const prov = Bees.classifyProvider(m.model, m.driver, s.origin || '');
       return `<span class="ovf-model-pill" title="${esc(m.model || lbl)}">${Bees.providerIconSvg(prov.cls, 11)}<span class="ovf-model-txt">${esc(lbl)}</span></span>`;
     };
 
@@ -1052,7 +1078,7 @@
     };
 
     // In-place DOM patching when layout topology roster is unchanged
-    const layoutKey = `${stageW}|${stageH}|${coord.name}|${workers.map((w) => w.name).join(',')}`;
+    const layoutKey = `${coord.name}|${workers.map((w) => w.name).join(',')}`;
     const existingStage = canvas.querySelector('.ovf-stage');
     if (existingStage && existingStage.dataset.layoutKey === layoutKey) {
       const defsEl = existingStage.querySelector('.ovf-defs');
@@ -1070,8 +1096,8 @@
         const el = existingStage.querySelector(`.ovf-card[data-member="${CSS.escape(m.name)}"]`);
         if (!el) continue;
         el.className = cd.cls;
-        el.style.left = `${pos.x.toFixed(1)}px`;
-        el.style.top = `${pos.y.toFixed(1)}px`;
+        el.dataset.x = pos.x.toFixed(2);
+        el.dataset.y = pos.y.toFixed(2);
         const cntEl = el.querySelector('.ovf-count');
         if (cntEl && cntEl.textContent !== cd.count) cntEl.textContent = cd.count;
         const stEl = el.querySelector('.ovf-status');
@@ -1083,9 +1109,10 @@
         if (el.dataset.beeKey !== cd.beeKey) {
           el.dataset.beeKey = cd.beeKey;
           const oldAv = el.querySelector('.chat-av');
-          if (oldAv) oldAv.outerHTML = Bees.renderAvatar({ ...m, status: cd.isWorking ? 'working' : cd.st }, { size: 42 });
+          if (oldAv) oldAv.outerHTML = Bees.renderAvatar({ ...m, status: cd.isWorking ? 'working' : cd.st }, { size: 42, source: s.origin || '' });
         }
       }
+      ovFlowApplyViewport();
       ovFlowApplyFocus();
     } else {
       let cardsHtml = '';
@@ -1095,20 +1122,21 @@
         const pos = nodeCenter.get(m.name);
         const w = isCoord ? coordW : workerW;
         const nameDisplay = isCoord ? m.name : `@${m.name}`;
-        cardsHtml += `<div class="${cd.cls}" style="left:${pos.x.toFixed(1)}px;top:${pos.y.toFixed(1)}px;width:${w}px" data-member="${esc(m.name)}" data-bee-key="${esc(cd.beeKey)}">` +
+        cardsHtml += `<div class="${cd.cls}" style="width:${w}px" data-x="${pos.x.toFixed(2)}" data-y="${pos.y.toFixed(2)}" data-member="${esc(m.name)}" data-bee-key="${esc(cd.beeKey)}">` +
           `${renderFloatingModel(m)}` +
           `<div class="ovf-card-body">` +
-          `${Bees.renderAvatar({ ...m, status: cd.isWorking ? 'working' : cd.st }, { size: 42 })}` +
+          `${Bees.renderAvatar({ ...m, status: cd.isWorking ? 'working' : cd.st }, { size: 42, source: s.origin || '' })}` +
           `<div class="ovf-card-info">` +
           `<div class="ovf-card-top"><span class="ovf-name${isCoord ? ' coord-name' : ''}">${esc(nameDisplay)}</span><span class="ovf-count">${cd.count}</span></div>` +
           `<div class="ovf-status ${cd.statusCls}" title="${esc(cd.statusText)}">${cd.statusHtml}</div>` +
           `</div></div></div>`;
       }
-      canvas.innerHTML = `<div class="ovf-stage" data-layout-key="${esc(layoutKey)}" style="width:${stageW}px;height:${stageH}px">` +
-        `<svg class="ovf-svg" width="${stageW}" height="${stageH}" viewBox="0 0 ${stageW} ${stageH}" aria-hidden="true">` +
+      canvas.innerHTML = `<div class="ovf-stage" data-layout-key="${esc(layoutKey)}">` +
+        `<svg class="ovf-svg" width="${availW}" height="${H}" viewBox="0 0 ${availW} ${H}" aria-hidden="true">` +
         `<defs class="ovf-defs">${defsSvg}</defs>${orbitSvg}<g class="ovf-links">${linksSvg}</g><g class="ovf-packets">${packetsSvg}</g>` +
         `</svg>${cardsHtml}</div>`;
       canvas.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
+      ovFlowApplyViewport();
       ovFlowApplyFocus();
     }
 
@@ -1416,7 +1444,7 @@
       const pendant = renderModelPendant(mem.model, mem.driver);
 
       return `<article class="chat-msg${isCoord ? ' is-coordinator' : ''}" data-seq="${m.seq}">` +
-        `<div class="chat-av-col">${Bees.renderAvatar(mem, { size: 42 })}</div>` +
+        `<div class="chat-av-col">${Bees.renderAvatar(mem, { size: 42, source: s.origin || '' })}</div>` +
         `<div class="chat-col">` +
         `<header class="chat-head">` +
         `<span class="chat-who"><button type="button" class="chat-author${isCoord ? ' coord-name' : ''}" data-from-filter="${esc(m.agent)}">${esc(m.agent)}</button>${pendant}</span>` +
@@ -1449,9 +1477,9 @@
       const name = el.dataset.member;
       const m = byName.get(name) || { name, status: 'waiting' };
       const st = m.killed ? 'killed' : (m.status || 'waiting');
-      const nextKey = `${st}|${m.model || ''}|${m.driver || ''}`;
+      const nextKey = `${st}|${m.model || ''}|${m.driver || ''}|${s.origin || ''}`;
       if (el.dataset.beeKey === nextKey) return;
-      el.outerHTML = Bees.renderAvatar(m, { size: 42 });
+      el.outerHTML = Bees.renderAvatar(m, { size: 42, source: s.origin || '' });
     });
   }
 
@@ -1582,7 +1610,7 @@
           if (el.dataset.beeKey !== c.beeKey) {
             el.dataset.beeKey = c.beeKey;
             const oldAv = el.querySelector('.chat-av');
-            if (oldAv) oldAv.outerHTML = Bees.renderAvatar(c.m, { size: 42 });
+            if (oldAv) oldAv.outerHTML = Bees.renderAvatar(c.m, { size: 42, source: s.origin || '' });
           }
         }
         state.lastMembersKey = fullKey;
@@ -1617,7 +1645,7 @@
         : '';
 
       return `<div class="mt-card${c.isRoot ? ' mt-root-card' : ''}" role="listitem" data-member="${esc(m.name)}" data-bee-key="${esc(c.beeKey)}">` +
-        `${Bees.renderAvatar(m, { size: 42 })}` +
+        `${Bees.renderAvatar(m, { size: 42, source: s.origin || '' })}` +
         `<div class="mt-body">` +
         `<div class="mt-row-1"><div class="mt-id-group"><span class="tm-name${c.isRoot ? ' coord-name' : ''}">@${esc(m.name)}</span><span class="${c.statusCls}">${c.statusHtml}</span></div>` +
         `<div class="mt-icon-actions">${openBtn}${boardBtn}</div></div>` +
