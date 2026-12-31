@@ -277,3 +277,45 @@ func TestComputeProgress(t *testing.T) {
 		t.Fatalf("expected closed 100%% progress, got: %+v", prog2)
 	}
 }
+
+func TestComputeProgressDoneWithWorkingWakeModeAndLiveOverride(t *testing.T) {
+	// Reproduces live-test-cross-model: workers posted "@target [done] ..." and ended
+	// their turn without calling bswarm_wait, leaving wake_mode="working" in members.json.
+	mf := MembersFile{
+		Title: "Live Cross-Model Test",
+		Members: map[string]*MemberRecord{
+			"coordinator":   {Role: RoleCoordinator, WakeMode: WakeWorking},
+			"codex-auditor": {Role: RoleWorker, WakeMode: WakeWorking},
+			"agy-verifier":  {Role: RoleWorker, WakeMode: WakeWorking},
+		},
+	}
+	msgs := []BoardMessage{
+		{Seq: 1, Agent: "coordinator", Text: "@codex-auditor audit repo"},
+		{Seq: 2, Agent: "coordinator", Text: "@agy-verifier verify audit"},
+		{Seq: 3, Agent: "codex-auditor", Text: "@agy-verifier [done] findings ready"},
+		{Seq: 4, Agent: "agy-verifier", Text: "@coordinator [done] verified #3"},
+		{Seq: 5, Agent: "coordinator", Text: "[done] all complete"},
+	}
+
+	prog := ComputeProgress(mf, nil, msgs)
+	if prog.Total != 2 || prog.Done != 2 || prog.Working != 0 || prog.Percent != 100 || !prog.Closed {
+		t.Fatalf("expected 100%% done and closed, got: %+v", prog)
+	}
+
+	// If a live SQLite status override reports an active tool/activity on a subsequent turn,
+	// that worker must be counted as working again and the swarm must not be closed.
+	mf.Members["agy-verifier"].Activity = "running go test ./..."
+	progLive := ComputeProgress(mf, nil, msgs)
+	if progLive.Total != 2 || progLive.Done != 1 || progLive.Working != 1 || progLive.Percent != 50 || progLive.Closed {
+		t.Fatalf("expected 50%% with live working override, got: %+v", progLive)
+	}
+
+	// When live status transitions back to waiting (wake_mode=mentions, empty activity),
+	// worker returns to done (100%).
+	mf.Members["agy-verifier"].Activity = ""
+	mf.Members["agy-verifier"].WakeMode = WakeMentions
+	progDone := ComputeProgress(mf, nil, msgs)
+	if progDone.Done != 2 || progDone.Working != 0 || progDone.Percent != 100 || !progDone.Closed {
+		t.Fatalf("expected 100%% after live waiting transition, got: %+v", progDone)
+	}
+}

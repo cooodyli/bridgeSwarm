@@ -57,13 +57,27 @@ func ComputeProgress(members MembersFile, plan *PlanFile, msgs []BoardMessage) P
 		}
 	}
 
-	// Check if any non-killed, non-role team member is still working.
+	// Check if any non-killed, non-role team member is still actively working.
+	// A member whose latest post is [done] (without live active work/activity on a
+	// subsequent turn) has finished its turn even if members.json still carries
+	// wake_mode="working" (e.g. T3 delegated workers that post [done] and exit
+	// without calling bswarm_wait).
+	isActivelyWorking := func(name string, rec *MemberRecord) bool {
+		if rec == nil || rec.Killed || rec.EffectiveStatus() != "working" {
+			return false
+		}
+		if lp, hasPost := lastByAgent[name]; hasPost && IsDoneMessage(lp.Text) && rec.Activity == "" {
+			return false
+		}
+		return true
+	}
+
 	anyWorking := false
 	for name, rec := range members.Members {
 		if rec == nil || rec.Killed || IsRoleWorker(name, rec) {
 			continue
 		}
-		if rec.EffectiveStatus() == "working" {
+		if isActivelyWorking(name, rec) {
 			anyWorking = true
 			break
 		}
@@ -91,6 +105,7 @@ func ComputeProgress(members MembersFile, plan *PlanFile, msgs []BoardMessage) P
 		rec := members.Members[name]
 		lp, hasPost := lastByAgent[name]
 		doneSeq := doneSeqByAgent[name]
+		latestIsDone := hasPost && IsDoneMessage(lp.Text)
 
 		ws := WorkstreamProgress{
 			Name:    name,
@@ -112,10 +127,10 @@ func ComputeProgress(members MembersFile, plan *PlanFile, msgs []BoardMessage) P
 				ws.Status = "done"
 				summary.Done++
 			}
-		case rec.EffectiveStatus() == "working":
+		case isActivelyWorking(name, rec):
 			ws.Status = "working"
 			summary.Working++
-		case doneSeq > 0 || (hasPost && summary.Closed):
+		case latestIsDone || doneSeq > 0 || (hasPost && summary.Closed):
 			ws.Status = "done"
 			summary.Done++
 		case hasPost:
