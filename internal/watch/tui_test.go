@@ -11,6 +11,7 @@ import (
 
 	"bridgeswarm/internal/swarm"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 func seedDemoSwarm(t *testing.T, dataRoot, swarmID string) {
@@ -490,7 +491,7 @@ func TestBoardRenderCacheAndClickableShowMoreLess(t *testing.T) {
 		t.Fatalf("expected at least 1 collapsible board bubble hit")
 	}
 	hit := m.boardBubbleHits[len(m.boardBubbleHits)-1]
-	clickRow := m.lastHeaderLines + (hit.lineStart - m.lastBoardScroll)
+	clickRow := m.lastBoardTopRow + (hit.lineStart - m.lastBoardScroll)
 	m.Update(tea.MouseMsg{
 		X:      10,
 		Y:      clickRow,
@@ -504,7 +505,7 @@ func TestBoardRenderCacheAndClickableShowMoreLess(t *testing.T) {
 
 	// Click again to collapse it back.
 	hit2 := m.boardBubbleHits[len(m.boardBubbleHits)-1]
-	clickRow2 := m.lastHeaderLines + (hit2.lineStart - m.lastBoardScroll)
+	clickRow2 := m.lastBoardTopRow + (hit2.lineStart - m.lastBoardScroll)
 	m.Update(tea.MouseMsg{
 		X:      10,
 		Y:      clickRow2,
@@ -521,5 +522,113 @@ func TestBoardRenderCacheAndClickableShowMoreLess(t *testing.T) {
 	vExpandAll := m.View()
 	if !strings.Contains(vExpandAll, "▾ Show less") || !strings.Contains(vExpandAll, "TAIL_SENTINEL_MARKER") {
 		t.Fatalf("expected 'e' key to expand all long messages:\n%s", vExpandAll)
+	}
+}
+
+func TestSafeWidthClampAllTabsAndBoardToolbarFilters(t *testing.T) {
+	dataRoot := t.TempDir()
+	seedDemoSwarm(t, dataRoot, "cjk-toolbar")
+
+	store := swarm.NewStore(dataRoot, "cjk-toolbar")
+	if _, err := store.AppendMessage(swarm.BoardMessage{
+		Agent: "backend",
+		Text:  "@verifier 中文超长测试消息用于验证 macOS Terminal 不会因为宽字符或超长 JSON 行触发自动换行溢出问题 " + strings.Repeat("蜂群协同作战测试", 12),
+	}); err != nil {
+		t.Fatalf("append cjk msg: %v", err)
+	}
+
+	target, err := ResolveSwarmDir(dataRoot, "cjk-toolbar", []string{})
+	if err != nil {
+		t.Fatalf("ResolveSwarmDir: %v", err)
+	}
+	snap, err := LoadEnrichedSnapshot(context.Background(), target, nil)
+	if err != nil {
+		t.Fatalf("LoadEnrichedSnapshot: %v", err)
+	}
+
+	const width, height = 80, 26
+	m := NewModel(context.Background(), target, snap, Options{Width: width, Height: height})
+
+	// 1. Assert EVERY line across ALL 5 tabs (including Raw board.jsonl & CJK) has width <= width-1 and exact height lines.
+	for _, tab := range []Tab{TabOverview, TabTasks, TabBoard, TabMembers, TabRaw} {
+		m.activeTab = tab
+		view := m.View()
+		if strings.HasSuffix(view, "\n") {
+			t.Fatalf("tab %d: View() must not end with trailing newline", tab)
+		}
+		lines := strings.Split(view, "\n")
+		if len(lines) != height {
+			t.Fatalf("tab %d: expected exact %d lines, got %d", tab, height, len(lines))
+		}
+		for idx, ln := range lines {
+			if w := lipgloss.Width(ln); w > width-1 {
+				t.Fatalf("tab %d line %d exceeds safe width %d (got %d): %q", tab, idx, width-1, w, ln)
+			}
+		}
+	}
+
+	// Also verify Raw board.jsonl (long JSON line with CJK).
+	m.activeTab = TabRaw
+	m.rawShowBoard = true
+	rawLines := strings.Split(m.View(), "\n")
+	if len(rawLines) != height {
+		t.Fatalf("raw board.jsonl: expected %d lines, got %d", height, len(rawLines))
+	}
+	for idx, ln := range rawLines {
+		if w := lipgloss.Width(ln); w > width-1 {
+			t.Fatalf("raw board.jsonl line %d exceeds safe width %d (got %d)", idx, width-1, w)
+		}
+	}
+
+	// 2. Test Board Toolbar: From filter ('f'), To filter ('t'), Clear ('c'), and clicking [↓ Latest].
+	m.activeTab = TabBoard
+	vBoard := m.View()
+	if !strings.Contains(vBoard, "[/ Search]") || !strings.Contains(vBoard, "[From: Anyone]") || !strings.Contains(vBoard, "[● Follow]") {
+		t.Fatalf("expected Board toolbar pills:\n%s", vBoard)
+	}
+
+	// Cycle From filter ('f') -> @backend
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'f'}})
+	if m.fromFilter != "backend" {
+		t.Fatalf("expected fromFilter=backend, got %q", m.fromFilter)
+	}
+	vFrom := m.View()
+	if !strings.Contains(vFrom, "[From: @backend]") || !strings.Contains(vFrom, "[× Clear]") {
+		t.Fatalf("expected [From: @backend] and [× Clear] pills:\n%s", vFrom)
+	}
+	if strings.Contains(vFrom, "all checks green") {
+		t.Fatalf("expected verifier message filtered out when From=@backend")
+	}
+
+	// Clear filters ('c')
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'c'}})
+	if m.fromFilter != "" || m.toFilter != "" || m.searchQuery != "" {
+		t.Fatalf("expected all filters cleared after 'c'")
+	}
+
+	// Scroll up -> toolbar shows [↓ Latest]; clicking [↓ Latest] re-enables boardFollow!
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	vScrolled := m.View()
+	if !strings.Contains(vScrolled, "[↓ Latest]") {
+		t.Fatalf("expected [↓ Latest] button when scrolled up:\n%s", vScrolled)
+	}
+	var latestHit *toolbarHit
+	for i := range m.toolbarHits {
+		if m.toolbarHits[i].action == "latest" {
+			latestHit = &m.toolbarHits[i]
+			break
+		}
+	}
+	if latestHit == nil {
+		t.Fatalf("expected latest toolbar hit")
+	}
+	m.Update(tea.MouseMsg{
+		X:      latestHit.startX + 1,
+		Y:      latestHit.row,
+		Button: tea.MouseButtonLeft,
+		Action: tea.MouseActionPress,
+	})
+	if !m.boardFollow {
+		t.Fatalf("expected clicking [↓ Latest] to re-enable boardFollow")
 	}
 }

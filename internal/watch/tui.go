@@ -82,6 +82,13 @@ type tabHit struct {
 	endX   int
 }
 
+type toolbarHit struct {
+	action string // "search", "from", "to", "clear", "latest"
+	row    int
+	startX int
+	endX   int
+}
+
 type boardBubbleHit struct {
 	seq       int
 	lineStart int
@@ -94,6 +101,8 @@ type tabCacheKey struct {
 	snapVersion     int
 	searchMode      bool
 	searchQuery     string
+	fromFilter      string
+	toFilter        string
 	tasksByThread   bool
 	rawShowBoard    bool
 	expandedVersion int
@@ -118,6 +127,7 @@ type Model struct {
 
 	activeTab       Tab
 	tabHits         []tabHit
+	toolbarHits     []toolbarHit
 	scrollY         int
 	lastHeaderLines int
 	lastBodyH       int
@@ -144,6 +154,9 @@ type Model struct {
 	boardFollow     bool
 	boardTotalLines int
 	lastBoardScroll int
+	lastBoardTopRow int
+	fromFilter      string
+	toFilter        string
 	expandedSeqs    map[int]bool
 	expandAll       bool
 	expandedVersion int
@@ -383,9 +396,29 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 			}
+			// Clickable Board toolbar pills (Search / From / To / Clear / ↓ Latest).
+			if m.activeTab == TabBoard {
+				for _, th := range m.toolbarHits {
+					if msg.Y == th.row && msg.X >= th.startX && msg.X <= th.endX {
+						switch th.action {
+						case "search":
+							m.searchMode = true
+						case "from":
+							m.cycleFromFilter()
+						case "to":
+							m.cycleToFilter()
+						case "clear":
+							m.clearBoardFilters()
+						case "latest":
+							m.boardFollow = true
+						}
+						return m, nil
+					}
+				}
+			}
 			// Clickable Show more / Show less on collapsible Board bubbles.
-			if m.activeTab == TabBoard && msg.Y >= m.lastHeaderLines && msg.Y < m.lastHeaderLines+m.lastBodyH {
-				contentLine := (msg.Y - m.lastHeaderLines) + m.lastBoardScroll
+			if m.activeTab == TabBoard && msg.Y >= m.lastBoardTopRow && msg.Y < m.lastBoardTopRow+m.lastBodyH {
+				contentLine := (msg.Y - m.lastBoardTopRow) + m.lastBoardScroll
 				for _, bh := range m.boardBubbleHits {
 					if contentLine >= bh.lineStart && contentLine <= bh.lineEnd {
 						m.expandedSeqs[bh.seq] = !m.isSeqExpanded(bh.seq)
@@ -566,10 +599,22 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.scrollY = 0
 		}
 
-	// Board quick search & expand/collapse toggle.
+	// Board quick search, filters & expand/collapse toggle.
 	case "/":
 		if m.activeTab == TabBoard {
 			m.searchMode = true
+		}
+	case "f":
+		if m.activeTab == TabBoard {
+			m.cycleFromFilter()
+		}
+	case "t":
+		if m.activeTab == TabBoard {
+			m.cycleToFilter()
+		}
+	case "c":
+		if m.activeTab == TabBoard {
+			m.clearBoardFilters()
 		}
 	case "e":
 		if m.activeTab == TabBoard {
@@ -580,6 +625,53 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+func (m *Model) sortedMemberNames() []string {
+	if m.snap == nil {
+		return nil
+	}
+	names := make([]string, 0, len(m.snap.Members.Members))
+	for name := range m.snap.Members.Members {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func (m *Model) cycleFromFilter() {
+	options := append([]string{""}, m.sortedMemberNames()...)
+	idx := 0
+	for i, opt := range options {
+		if opt == m.fromFilter {
+			idx = i
+			break
+		}
+	}
+	m.fromFilter = options[(idx+1)%len(options)]
+	m.scrollY = 0
+}
+
+func (m *Model) cycleToFilter() {
+	options := append([]string{""}, m.sortedMemberNames()...)
+	options = append(options, "all")
+	idx := 0
+	for i, opt := range options {
+		if opt == m.toFilter {
+			idx = i
+			break
+		}
+	}
+	m.toFilter = options[(idx+1)%len(options)]
+	m.scrollY = 0
+}
+
+func (m *Model) clearBoardFilters() {
+	m.searchMode = false
+	m.searchQuery = ""
+	m.fromFilter = ""
+	m.toFilter = ""
+	m.scrollY = 0
 }
 
 func (m *Model) scrollBy(delta int) {
@@ -620,9 +712,15 @@ func (m *Model) View() string {
 		return styleMuted.Render("Loading swarm...")
 	}
 
-	w := m.width
-	if w < 56 {
-		w = 56
+	// Reserve 1 column safety margin (m.width - 1) so macOS Terminal.app never
+	// triggers auto-wrap at the rightmost column on dividers, CJK, or Raw JSON.
+	safeW := m.width - 1
+	if safeW < 1 {
+		safeW = 1
+	}
+	w := safeW
+	if w < 44 {
+		w = 44
 	}
 	h := m.height
 	if h < 12 {
@@ -632,49 +730,165 @@ func (m *Model) View() string {
 	header := m.renderHeader(w)
 	footer := m.renderFooter(w)
 
-	headerLines := strings.Count(header, "\n") + 1
-	footerLines := strings.Count(footer, "\n") + 1
-	bodyH := h - headerLines - footerLines
+	headerLines := strings.Split(header, "\n")
+	footerLines := strings.Split(footer, "\n")
+	bodyH := h - len(headerLines) - len(footerLines)
 	if bodyH < 4 {
 		bodyH = 4
 	}
-	m.lastHeaderLines = headerLines
-	m.lastBodyH = bodyH
+	m.lastHeaderLines = len(headerLines)
 
 	var body string
 	switch m.activeTab {
 	case TabOverview:
+		m.lastBodyH = bodyH
 		body = m.renderOverview(w, bodyH)
 	case TabTasks:
+		m.lastBodyH = bodyH
 		lines := m.getCachedTabLines(TabTasks, w)
 		body = viewportSlice(lines, m.scrollY, bodyH)
 	case TabBoard:
+		toolbar := m.renderBoardToolbar(w, len(headerLines))
+		boardBodyH := bodyH - 1
+		if boardBodyH < 3 {
+			boardBodyH = 3
+		}
+		m.lastBoardTopRow = len(headerLines) + 1
+		m.lastBodyH = boardBodyH
 		lines := m.getCachedTabLines(TabBoard, w)
 		m.boardTotalLines = len(lines)
 		scrollPos := m.scrollY
 		if m.boardFollow {
-			scrollPos = maxInt(0, len(lines)-bodyH)
+			scrollPos = maxInt(0, len(lines)-boardBodyH)
 		} else {
-			maxScroll := maxInt(0, len(lines)-bodyH)
+			maxScroll := maxInt(0, len(lines)-boardBodyH)
 			if scrollPos > maxScroll {
 				scrollPos = maxScroll
 			}
 		}
 		m.lastBoardScroll = scrollPos
-		body = viewportSlice(lines, scrollPos, bodyH)
+		body = toolbar + "\n" + viewportSlice(lines, scrollPos, boardBodyH)
 	case TabMembers:
+		m.lastBodyH = bodyH
 		lines := m.getCachedTabLines(TabMembers, w)
 		body = viewportSlice(lines, m.scrollY, bodyH)
 	case TabRaw:
+		m.lastBodyH = bodyH
 		lines := m.getCachedTabLines(TabRaw, w)
 		body = viewportSlice(lines, m.scrollY, bodyH)
 	}
 
-	// Strictly pin body to exact bodyH lines so View() ALWAYS outputs exact h lines
-	// with header pinned at row 1 and footer pinned at the last row.
-	body = fitExactHeight(body, bodyH)
+	bodyLines := strings.Split(fitExactHeight(body, bodyH), "\n")
+	finalLines := make([]string, 0, h)
+	finalLines = append(finalLines, headerLines...)
+	finalLines = append(finalLines, bodyLines...)
+	finalLines = append(finalLines, footerLines...)
 
-	return header + "\n" + body + "\n" + footer
+	if len(finalLines) > h {
+		finalLines = finalLines[:h]
+	}
+	for len(finalLines) < h {
+		finalLines = append(finalLines, "")
+	}
+
+	// Clamp EVERY line to <= safeW (m.width - 1) so no terminal can ever soft-wrap.
+	lineClamp := lipgloss.NewStyle().MaxWidth(safeW)
+	for i, ln := range finalLines {
+		if lipgloss.Width(ln) > safeW {
+			finalLines[i] = lineClamp.Render(ln)
+		}
+	}
+
+	return strings.Join(finalLines, "\n")
+}
+
+func (m *Model) renderBoardToolbar(w, row int) string {
+	m.toolbarHits = m.toolbarHits[:0]
+
+	pillStyle := lipgloss.NewStyle().Foreground(colorSubtle)
+	pillActive := lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+
+	searchLabel := "[/ Search]"
+	searchSt := pillStyle
+	if m.searchMode {
+		searchLabel = fmt.Sprintf("[/ %s_]", truncate(m.searchQuery, 18))
+		searchSt = pillActive
+	} else if m.searchQuery != "" {
+		searchLabel = fmt.Sprintf("[/ %s]", truncate(m.searchQuery, 18))
+		searchSt = pillActive
+	}
+
+	fromLabel := "[From: Anyone]"
+	fromSt := pillStyle
+	if m.fromFilter != "" {
+		fromLabel = fmt.Sprintf("[From: @%s]", truncate(m.fromFilter, 14))
+		fromSt = pillActive
+	}
+
+	toLabel := "[To: Anyone]"
+	toSt := pillStyle
+	if m.toFilter != "" {
+		toLabel = fmt.Sprintf("[To: @%s]", truncate(m.toFilter, 14))
+		toSt = pillActive
+	}
+
+	hasFilters := m.searchQuery != "" || m.fromFilter != "" || m.toFilter != ""
+
+	type item struct {
+		action string
+		label  string
+		style  lipgloss.Style
+	}
+	leftItems := []item{
+		{"search", searchLabel, searchSt},
+		{"from", fromLabel, fromSt},
+		{"to", toLabel, toSt},
+	}
+	if hasFilters {
+		leftItems = append(leftItems, item{"clear", "[× Clear]", lipgloss.NewStyle().Foreground(colorKilled).Bold(true)})
+	}
+
+	var leftParts []string
+	curX := 0
+	for i, it := range leftItems {
+		if i > 0 {
+			curX += 2 // "  "
+		}
+		iw := lipgloss.Width(it.label)
+		m.toolbarHits = append(m.toolbarHits, toolbarHit{
+			action: it.action,
+			row:    row,
+			startX: curX,
+			endX:   curX + iw - 1,
+		})
+		curX += iw
+		leftParts = append(leftParts, it.style.Render(it.label))
+	}
+	leftStr := strings.Join(leftParts, "  ")
+
+	var rightLabel string
+	var rightStyle lipgloss.Style
+	if m.boardFollow {
+		rightLabel = "[● Follow]"
+		rightStyle = styleLiveBadge
+	} else {
+		rightLabel = "[↓ Latest]"
+		rightStyle = lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+	}
+	rightW := lipgloss.Width(rightLabel)
+	gap := w - curX - rightW
+	if gap < 2 {
+		gap = 2
+	}
+	rightStart := curX + gap
+	m.toolbarHits = append(m.toolbarHits, toolbarHit{
+		action: "latest",
+		row:    row,
+		startX: rightStart,
+		endX:   rightStart + rightW - 1,
+	})
+
+	return leftStr + strings.Repeat(" ", gap) + rightStyle.Render(rightLabel)
 }
 
 func (m *Model) getCachedTabLines(tab Tab, w int) []string {
@@ -692,6 +906,8 @@ func (m *Model) getCachedTabLines(tab Tab, w int) []string {
 	case TabBoard:
 		key.searchMode = m.searchMode
 		key.searchQuery = m.searchQuery
+		key.fromFilter = m.fromFilter
+		key.toFilter = m.toFilter
 		key.expandedVersion = m.expandedVersion
 	case TabMembers:
 		if m.snap != nil && m.snap.Progress.Working > 0 {
@@ -813,15 +1029,11 @@ func (m *Model) renderFooter(w int) string {
 		if m.searchMode {
 			hints = fmt.Sprintf("Search: %s_  (Enter apply · Esc clear)", m.searchQuery)
 		} else {
-			followState := "off"
-			if m.boardFollow {
-				followState = "on"
-			}
 			expLabel := "e expand"
 			if m.expandAll {
 				expLabel = "e collapse"
 			}
-			hints = fmt.Sprintf("1-5/Tab switch · / search · %s · j/k/wheel scroll · g top · G latest (%s) · q quit", expLabel, followState)
+			hints = fmt.Sprintf("1-5/Tab switch · / search · f from · t to · c clear · %s · j/k/wheel · g/G · q quit", expLabel)
 		}
 	case TabMembers:
 		hints = "1-5/Tab switch · j/k scroll · q quit"
@@ -1053,19 +1265,33 @@ func (m *Model) formatTaskRow(ws swarm.WorkstreamProgress, lastMsg *swarm.BoardM
 func (m *Model) buildBoardLines(w int) []string {
 	var lines []string
 	m.boardBubbleHits = m.boardBubbleHits[:0]
-	if m.searchQuery != "" || m.searchMode {
-		qBanner := fmt.Sprintf("Filter: %q", m.searchQuery)
-		if m.searchMode {
-			qBanner += " (typing...)"
-		}
-		lines = append(lines, lipgloss.NewStyle().Foreground(colorAccent).Render(qBanner), "")
-	}
 
 	queryLower := strings.ToLower(strings.TrimSpace(m.searchQuery))
 	bubbleW := minInt(w-4, maxInt(40, int(float64(w)*0.78)))
 
 	shown := 0
 	for _, msg := range m.snap.Messages {
+		if m.fromFilter != "" && msg.Agent != m.fromFilter {
+			continue
+		}
+		if m.toFilter != "" {
+			if m.toFilter == "all" {
+				if !msg.All {
+					continue
+				}
+			} else {
+				matched := false
+				for _, target := range msg.Mentions {
+					if target == m.toFilter {
+						matched = true
+						break
+					}
+				}
+				if !matched {
+					continue
+				}
+			}
+		}
 		if queryLower != "" {
 			hay := strings.ToLower(msg.Agent + " " + msg.Text)
 			if !strings.Contains(hay, queryLower) {
