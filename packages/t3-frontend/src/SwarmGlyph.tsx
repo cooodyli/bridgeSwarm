@@ -3,101 +3,108 @@ import { resolveSwarmGlyphClassName } from "./utils.ts";
 export interface SwarmGlyphProps {
   readonly className?: string;
   /**
-   * When true: awake pixel queen-bee with bright open eye, 2-frame flapping wings, and a calm green dot on the left.
-   * When false: sleeping pixel queen-bee with closed eye and a tiny pixel "Z" (matching official hive.js parked state).
+   * When true: awake 16x16 pixel queen-bee with bright open eye, 2-frame flapping wings, and a calm green status dot.
+   * When false: resting 16x16 pixel queen-bee with closed eye and a tiny pixel "z".
    */
   readonly active?: boolean;
 }
 
-// Body pixels without the eye area (x=8..9, y=13..14) so awake/sleeping eyes swap cleanly.
-const BODY_PIXELS: ReadonlyArray<readonly [number, number, string]> = [
-  [9, 10, "#f8e081"], [10, 10, "#f8e081"], [11, 10, "#f8e081"], [12, 10, "#5c4a3d"], [13, 10, "#5c4a3d"], [14, 10, "#e9c349"],
-  [7, 11, "#f8e081"], [8, 11, "#f8e081"], [9, 11, "#fef5cd"], [10, 11, "#fef5cd"], [11, 11, "#fef5cd"], [12, 11, "#5c4a3d"], [13, 11, "#5c4a3d"], [14, 11, "#f8e081"], [15, 11, "#e9c349"], [16, 11, "#392423"], [17, 11, "#392423"], [18, 11, "#b1502f"],
-  [6, 12, "#e9c349"], [7, 12, "#f8e081"], [8, 12, "#f8e081"], [9, 12, "#fef5cd"], [10, 12, "#f8e081"], [11, 12, "#f8e081"], [12, 12, "#5c4a3d"], [13, 12, "#5c4a3d"], [14, 12, "#e9c349"], [15, 12, "#e9c349"], [16, 12, "#392423"], [17, 12, "#392423"], [18, 12, "#e9c349"], [19, 12, "#b1502f"],
-  [6, 13, "#e9c349"], [7, 13, "#f8e081"], [10, 13, "#f8e081"], [11, 13, "#f8e081"], [12, 13, "#f8e081"], [13, 13, "#392423"], [14, 13, "#e9c349"], [15, 13, "#e9c349"], [16, 13, "#392423"], [17, 13, "#392423"], [18, 13, "#b1502f"], [19, 13, "#b1502f"],
-  [6, 14, "#e9c349"], [7, 14, "#e9c349"], [10, 14, "#e9c349"], [11, 14, "#e9c349"], [12, 14, "#e9c349"], [13, 14, "#392423"], [14, 14, "#e9c349"], [15, 14, "#e9c349"], [16, 14, "#392423"], [17, 14, "#221116"], [18, 14, "#b1502f"], [19, 14, "#b1502f"],
-  [6, 15, "rgba(255,128,150,0.4)"], [7, 15, "rgba(255,128,150,0.6)"], [8, 15, "#e9c349"], [9, 15, "#e9c349"], [10, 15, "#e9c349"], [11, 15, "#e9c349"], [12, 15, "#e9c349"], [13, 15, "#392423"], [14, 15, "#e9c349"], [15, 15, "#e9c349"], [16, 15, "#221116"], [17, 15, "#221116"], [18, 15, "#b1502f"], [19, 15, "#b1502f"],
-  [6, 16, "#b1502f"], [7, 16, "#e9c349"], [8, 16, "#e9c349"], [9, 16, "#e9c349"], [10, 16, "#e9c349"], [11, 16, "#e9c349"], [12, 16, "#392423"], [13, 16, "#392423"], [14, 16, "#b1502f"], [15, 16, "#b1502f"], [16, 16, "#221116"], [17, 16, "#221116"], [18, 16, "#b1502f"], [19, 16, "#b1502f"],
-  [7, 17, "#b1502f"], [8, 17, "#b1502f"], [9, 17, "#b1502f"], [10, 17, "#b1502f"], [11, 17, "#b1502f"], [12, 17, "#221116"], [13, 17, "#221116"], [14, 17, "#b1502f"], [15, 17, "#b1502f"], [16, 17, "#221116"], [17, 17, "#221116"], [18, 17, "#b1502f"],
-  [9, 18, "#b1502f"], [10, 18, "#b1502f"], [11, 18, "#b1502f"], [12, 18, "#221116"], [13, 18, "#221116"], [14, 18, "#b1502f"], [15, 18, "#b1502f"], [16, 18, "#221116"],
-  // Crown & outline
-  [9, 9, "#E4566A"], [10, 9, "#F7CE5B"], [11, 9, "#C98A2B"], [12, 9, "#451c1e"], [13, 9, "#451c1e"], [14, 9, "#b1502f"], [15, 9, "#451c1e"],
-  [7, 10, "#b1502f"], [8, 10, "#b1502f"],
-  [6, 11, "#b1502f"], [19, 11, "#451c1e"],
-  [5, 12, "#b1502f"], [20, 12, "#451c1e"],
-  [5, 13, "#b1502f"], [20, 13, "#451c1e"],
-  [5, 14, "#451c1e"], [20, 14, "#451c1e"],
-  [5, 15, "#451c1e"], [20, 15, "#451c1e"],
-  [5, 16, "#451c1e"], [20, 16, "#451c1e"],
-  [6, 17, "#451c1e"], [19, 17, "#451c1e"],
-  [7, 18, "#451c1e"], [8, 18, "#451c1e"], [17, 18, "#451c1e"], [18, 18, "#451c1e"],
-  [9, 19, "#451c1e"], [10, 19, "#451c1e"], [11, 19, "#451c1e"], [12, 19, "#451c1e"], [13, 19, "#451c1e"], [14, 19, "#451c1e"], [15, 19, "#451c1e"], [16, 19, "#451c1e"],
-  [21, 14, "#451c1e"], [22, 14, "#451c1e"],
-  [7, 9, "#C98A2B"], [8, 9, "#F7CE5B"],
-  [7, 8, "#FFE9A6"], [9, 8, "#FFE9A6"], [11, 8, "#FFE9A6"], [9, 7, "#FFE9A6"],
+type Pixel = readonly [number, number, string];
+
+const O = "#3b2314"; // deep espresso outline
+const H = "#fff0a8"; // soft buttercream highlight
+const Y = "#f5c842"; // warm honey gold
+const D = "#d99626"; // rich amber belly shade
+const S = "#4a2e1b"; // cocoa stripe
+const B = "#f59aa8"; // soft rose cheek
+
+// Original 16x16 pixel queen-bee body (eye slot x=4..5, y=9..10 swapped by active state).
+const BODY_PIXELS: ReadonlyArray<Pixel> = [
+  // 3-point crown
+  [3, 4, "#ffe47a"], [5, 4, "#ffe47a"], [7, 4, "#ffe47a"],
+  [3, 5, "#e8a825"], [4, 5, "#e8a825"], [5, 5, "#e04f5f"], [6, 5, "#e8a825"], [7, 5, "#e8a825"],
+
+  // Top outline
+  [4, 6, O], [5, 6, O], [6, 6, O], [7, 6, O], [8, 6, O], [9, 6, O], [10, 6, O], [11, 6, O],
+
+  // Row 7: upper head + dorsal stripe
+  [3, 7, O], [4, 7, H], [5, 7, H], [6, 7, H], [7, 7, H], [8, 7, S], [9, 7, S], [10, 7, Y], [11, 7, Y], [12, 7, O],
+
+  // Row 8: upper body
+  [2, 8, O], [3, 8, H], [4, 8, H], [5, 8, Y], [6, 8, Y], [7, 8, Y], [8, 8, S], [9, 8, S], [10, 8, Y], [11, 8, Y], [12, 8, S], [13, 8, O],
+
+  // Row 9: mid body (eye at x=4..5)
+  [2, 9, O], [3, 9, Y], [6, 9, Y], [7, 9, Y], [8, 9, S], [9, 9, S], [10, 9, Y], [11, 9, Y], [12, 9, S], [13, 9, O],
+
+  // Row 10: mid body + stinger (eye at x=4..5)
+  [2, 10, O], [3, 10, Y], [6, 10, Y], [7, 10, Y], [8, 10, S], [9, 10, S], [10, 10, Y], [11, 10, Y], [12, 10, S], [13, 10, O], [14, 10, O],
+
+  // Row 11: cheek blush + lower body
+  [2, 11, O], [3, 11, B], [4, 11, Y], [5, 11, Y], [6, 11, Y], [7, 11, Y], [8, 11, S], [9, 11, S], [10, 11, Y], [11, 11, Y], [12, 11, S], [13, 11, O],
+
+  // Row 12: shaded belly
+  [3, 12, O], [4, 12, D], [5, 12, D], [6, 12, D], [7, 12, D], [8, 12, S], [9, 12, S], [10, 12, D], [11, 12, D], [12, 12, O],
+
+  // Bottom outline
+  [4, 13, O], [5, 13, O], [6, 13, O], [7, 13, O], [8, 13, O], [9, 13, O], [10, 13, O], [11, 13, O],
 ];
 
-// Awake eye (open with white highlight)
-const EYE_OPEN: ReadonlyArray<readonly [number, number, string]> = [
-  [8, 13, "#FFFFFF"],
-  [9, 13, "#221116"],
-  [8, 14, "#221116"],
-  [9, 14, "#221116"],
+// Awake eye (dark pupil with bright specular highlight)
+const EYE_OPEN: ReadonlyArray<Pixel> = [
+  [4, 9, "#ffffff"],
+  [5, 9, "#1f1410"],
+  [4, 10, "#1f1410"],
+  [5, 10, "#1f1410"],
 ];
 
-// Sleeping eye (closed horizontal line, matching official hive.js parked bee)
-const EYE_SLEEP: ReadonlyArray<readonly [number, number, string]> = [
-  [8, 13, "#f8e081"],
-  [9, 13, "#f8e081"],
-  [8, 14, "#392423"],
-  [9, 14, "#392423"],
+// Resting eye (closed lash line)
+const EYE_SLEEP: ReadonlyArray<Pixel> = [
+  [4, 9, Y],
+  [5, 9, Y],
+  [4, 10, O],
+  [5, 10, O],
 ];
 
-// Pixel "Z" above the head when sleeping/idle
-const SLEEP_Z: ReadonlyArray<readonly [number, number, string]> = [
-  [4, 6, "#7c8594"],
-  [5, 6, "#7c8594"],
-  [6, 6, "#7c8594"],
-  [5, 7, "#7c8594"],
-  [4, 8, "#7c8594"],
-  [5, 8, "#7c8594"],
-  [6, 8, "#7c8594"],
+// Tiny pixel "z" floating above the head when resting
+const SLEEP_Z: ReadonlyArray<Pixel> = [
+  [0, 2, "#8a94a6"],
+  [1, 2, "#8a94a6"],
+  [2, 2, "#8a94a6"],
+  [1, 3, "#8a94a6"],
+  [0, 4, "#8a94a6"],
+  [1, 4, "#8a94a6"],
+  [2, 4, "#8a94a6"],
 ];
 
-// Frame A: resting / flat wings
-const WING_REST: ReadonlyArray<readonly [number, number, string]> = [
-  [15, 10, "#6482b4"],
-  [16, 10, "#6482b4"],
-  [16, 9, "#6482b4"],
-  [17, 10, "#b8d0f5"],
-  [18, 10, "#b8d0f5"],
-  [17, 9, "#6482b4"],
-  [18, 9, "#6482b4"],
-  [19, 9, "#6482b4"],
-  [19, 10, "#6482b4"],
-  [20, 10, "#6482b4"],
+// Wing frame A: folded resting wing
+const WING_REST: ReadonlyArray<Pixel> = [
+  [9, 5, "#5b84c4"],
+  [10, 5, "#5b84c4"],
+  [11, 5, "#5b84c4"],
+  [12, 5, "#5b84c4"],
+  [10, 6, "#c7e0ff"],
+  [11, 6, "#dbeafe"],
+  [12, 6, "#c7e0ff"],
+  [13, 6, "#5b84c4"],
 ];
 
-// Frame B: raised wings (bright ice-blue + crisp outline for clear flapping)
-const WING_UP: ReadonlyArray<readonly [number, number, string]> = [
-  [14, 9, "#3b82f6"],
-  [15, 8, "#3b82f6"],
-  [15, 7, "#3b82f6"],
-  [16, 6, "#3b82f6"],
-  [17, 6, "#3b82f6"],
-  [18, 6, "#3b82f6"],
-  [19, 7, "#3b82f6"],
-  [19, 8, "#3b82f6"],
-  [18, 9, "#3b82f6"],
-  [16, 7, "#dbeafe"],
-  [17, 7, "#eff6ff"],
-  [18, 7, "#dbeafe"],
-  [16, 8, "#bfdbfe"],
-  [17, 8, "#dbeafe"],
-  [18, 8, "#bfdbfe"],
-  [15, 9, "#93c5fd"],
-  [16, 9, "#3b82f6"],
-  [17, 9, "#3b82f6"],
+// Wing frame B: raised ice-blue flapping wing
+const WING_UP: ReadonlyArray<Pixel> = [
+  [11, 2, "#3b82f6"],
+  [12, 2, "#3b82f6"],
+  [10, 3, "#3b82f6"],
+  [11, 3, "#e0f2fe"],
+  [12, 3, "#bae6fd"],
+  [13, 3, "#3b82f6"],
+  [9, 4, "#3b82f6"],
+  [10, 4, "#e0f2fe"],
+  [11, 4, "#f0f9ff"],
+  [12, 4, "#bae6fd"],
+  [13, 4, "#3b82f6"],
+  [9, 5, "#3b82f6"],
+  [10, 5, "#93c5fd"],
+  [11, 5, "#93c5fd"],
+  [12, 5, "#3b82f6"],
 ];
 
 export function SwarmGlyph({ className, active = false }: SwarmGlyphProps) {
@@ -107,7 +114,7 @@ export function SwarmGlyph({ className, active = false }: SwarmGlyphProps) {
     <span className={resolveSwarmGlyphClassName(className)}>
       <svg
         xmlns="http://www.w3.org/2000/svg"
-        viewBox="3.5 5 19.5 15"
+        viewBox="0 0 16 16"
         shapeRendering="crispEdges"
         aria-hidden
         className="h-full w-full overflow-visible"
