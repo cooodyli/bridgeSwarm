@@ -797,7 +797,6 @@
     const card = $('ov-flow-card');
     const canvas = $('ov-flow-canvas');
     const wrap = $('ov-flow-wrap');
-    const pulseEl = $('ov-flow-pulse');
     const tickerEl = $('ov-flow-ticker');
     const s = state.snap;
     if (!card || !canvas || !s) return;
@@ -848,7 +847,10 @@
     }
     if (liveBtn) {
       liveBtn.classList.toggle('is-live', !replaying);
-      liveBtn.dataset.tip = replaying ? 'Back to Live' : 'Live mode';
+      liveBtn.setAttribute('aria-pressed', String(!replaying));
+      const liveTip = replaying ? 'Live — jump to latest' : 'Live (latest)';
+      liveBtn.dataset.tip = liveTip;
+      liveBtn.title = liveTip;
     }
     if (allBtn) {
       allBtn.classList.toggle('on', ovFlow.allLinks);
@@ -858,15 +860,6 @@
 
     const coord = list.find((m) => m.role === 'coordinator' || m.name === 'coordinator') || list[0];
     const workers = list.filter((m) => m !== coord);
-    const workingCount = list.filter((m) => !m.killed && m.status === 'working').length;
-
-    if (pulseEl) {
-      const statusText = replaying
-        ? (ovFlow.playing ? 'Replaying' : 'Paused')
-        : (workingCount > 0 ? `${workingCount} working` : '');
-      if (pulseEl.textContent !== statusText) pulseEl.textContent = statusText;
-      pulseEl.classList.toggle('hidden', !statusText);
-    }
 
     // Count messages & pairwise edges
     const msgCounts = new Map();

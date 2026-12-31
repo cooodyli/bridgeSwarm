@@ -598,7 +598,8 @@ body {
 }
 .ovf-seg-group > .ov-ctrl-btn:hover:not(:disabled),
 .ovf-seg-group > .ov-ctrl-btn.is-playing,
-.ovf-seg-group > .ov-ctrl-btn.is-paused {
+.ovf-seg-group > .ov-ctrl-btn.is-paused,
+.ovf-seg-group > .ov-ctrl-btn.is-live-btn.is-live {
   z-index: 2;
 }
 .ovf-step-label {
@@ -612,53 +613,6 @@ body {
   color: var(--sw-fg-muted);
   padding: 0 2px;
   white-space: nowrap;
-}
-.ov-flow-pulse {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  font-size: 11.5px;
-  color: var(--sw-fg-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ovf-live-pill {
-  appearance: none;
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  box-sizing: border-box;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--sw-border);
-  background: var(--sw-card);
-  color: var(--sw-fg-muted);
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
-}
-.ovf-live-pill.is-live {
-  border-color: color-mix(in srgb, var(--sw-success) 42%, var(--sw-border));
-  background: color-mix(in srgb, var(--sw-success) 10%, var(--sw-card));
-  color: var(--sw-success);
-}
-.ovf-live-pill:hover {
-  border-color: color-mix(in srgb, var(--sw-success) 55%, var(--sw-border));
-  color: var(--sw-success);
-}
-.ovf-live-pill-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
 }
 
 .ov-flow-controls {
@@ -710,6 +664,16 @@ body {
   border-color: color-mix(in srgb, var(--sw-warn) 50%, var(--sw-border));
   background: color-mix(in srgb, var(--sw-warn) 12%, var(--sw-card));
   color: var(--sw-warn);
+}
+.ov-ctrl-btn.is-live-btn.is-live {
+  border-color: color-mix(in srgb, var(--sw-success) 45%, var(--sw-border));
+  background: color-mix(in srgb, var(--sw-success) 10%, var(--sw-card));
+  color: var(--sw-success);
+}
+.ov-ctrl-btn.is-live-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--sw-success) 55%, var(--sw-border));
+  background: color-mix(in srgb, var(--sw-success) 12%, var(--sw-card));
+  color: var(--sw-success);
 }
 .ov-ctrl-btn:disabled { opacity: 0.35; cursor: default; }
 
