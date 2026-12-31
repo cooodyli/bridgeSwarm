@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   BRIDGE_SWARM_OPEN_THREAD_EVENT,
@@ -7,6 +8,7 @@ import {
   resolveSwarmLookupIds,
   summarizeSwarmState,
 } from "./swarmBoard.logic.ts";
+import { resolveSwarmGlyphClassName } from "./utils.ts";
 
 describe("swarmBoard.logic", () => {
   it("returns null when response has no swarm id", () => {
@@ -123,5 +125,28 @@ describe("swarmBoard.logic", () => {
     );
     assert.equal(isOpenThreadMessage(null), false);
     assert.equal(isOpenThreadMessage("bridgeswarm:open-thread"), false);
+  });
+
+  it("defaults SwarmGlyph outer span to size-4 and allows custom size overrides", () => {
+    const defaultClasses = resolveSwarmGlyphClassName();
+    assert.ok(defaultClasses.split(/\s+/).includes("size-4"));
+
+    const nonSizeOverride = resolveSwarmGlyphClassName("opacity-70");
+    assert.ok(nonSizeOverride.split(/\s+/).includes("size-4"));
+    assert.ok(nonSizeOverride.split(/\s+/).includes("opacity-70"));
+
+    const sizeOverride = resolveSwarmGlyphClassName("size-8 opacity-70");
+    assert.equal(sizeOverride.split(/\s+/).includes("size-4"), false);
+    assert.ok(sizeOverride.split(/\s+/).includes("size-8"));
+    assert.ok(sizeOverride.split(/\s+/).includes("opacity-70"));
+
+    const whOverride = resolveSwarmGlyphClassName("w-5 h-5");
+    assert.equal(whOverride.split(/\s+/).includes("size-4"), false);
+    assert.ok(whOverride.split(/\s+/).includes("w-5"));
+    assert.ok(whOverride.split(/\s+/).includes("h-5"));
+
+    const glyphSource = readFileSync(new URL("./SwarmGlyph.tsx", import.meta.url), "utf8");
+    assert.ok(glyphSource.includes('className="h-full w-full overflow-visible"'));
+    assert.equal(glyphSource.includes("size-full"), false);
   });
 });

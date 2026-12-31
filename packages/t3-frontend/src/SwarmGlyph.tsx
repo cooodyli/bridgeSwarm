@@ -1,4 +1,4 @@
-import { cn } from "./utils.ts";
+import { resolveSwarmGlyphClassName } from "./utils.ts";
 
 export interface SwarmGlyphProps {
   readonly className?: string;
@@ -104,13 +104,13 @@ export function SwarmGlyph({ className, active = false }: SwarmGlyphProps) {
   const eyePixels = active ? EYE_OPEN : EYE_SLEEP;
 
   return (
-    <span className={cn("relative inline-flex shrink-0 items-center justify-center", className)}>
+    <span className={resolveSwarmGlyphClassName(className)}>
       <svg
         xmlns="http://www.w3.org/2000/svg"
         viewBox="3.5 5 19.5 15"
         shapeRendering="crispEdges"
         aria-hidden
-        className="size-full overflow-visible"
+        className="h-full w-full overflow-visible"
       >
         {active ? (
           <style>{`
