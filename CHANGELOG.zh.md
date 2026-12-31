@@ -4,7 +4,7 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 (SemVer)](https://semver.org/lang/zh-CN/)。
 
-## [0.1.0] - 2026-12-31
+## [0.1.1] - 2026-12-31
 
 ### 新增
 
@@ -31,7 +31,7 @@
 - **可选 T3 自定义前端组件包 (`@bridgeswarm/t3-frontend`)**：
   - 独立零依赖 React 组件（`SwarmGlyph` 22×18 动态蜂王图标、`SwarmLiveStrip`、`SwarmDetailsSection`、纯英文 UI 与自定义主题下拉切换器的 `SwarmPanel`、`useSwarmLiveState`）及轻量挂载补丁（`integrations/t3-frontend-patch/`）（[`617f380`](https://github.com/cooodyli/bridgeSwarm/commit/617f380)、[`38988c2`](https://github.com/cooodyli/bridgeSwarm/commit/38988c2)、[`8606c14`](https://github.com/cooodyli/bridgeSwarm/commit/8606c14)、[`2b6bf14`](https://github.com/cooodyli/bridgeSwarm/commit/2b6bf14)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）。
 - **发布工程、CI、基准评测与双语文档**：
-  - 跨平台打包脚本（`scripts/install.sh`、`scripts/install.ps1`、`scripts/package_release.sh`、PEP 427 `scripts/build_wheels.py`）、GitHub Actions CI（`ci.yml`）与 Release + PyPI OIDC Trusted Publishing 自动发布流水线（`release.yml`）（[`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）。
-  - 可复现基准测试套件（`internal/benchmark/swarm_bench_test.go`）、`docs/BENCHMARK.md`、交互式 `docs/benchmark-report.html`、中英双语 README、像素风视觉资产与 Live 实时自动聚焦拓扑 GIF（[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）。
+  - 跨平台打包脚本（`scripts/install.sh`、`scripts/install.ps1`、`scripts/package_release.sh`、PEP 427 `scripts/build_wheels.py` 含 PyPI README 图片/链接自动绝对化转换）、GitHub Actions CI（`ci.yml`）与 Node 24 Release + PyPI OIDC Trusted Publishing 自动发布流水线（`release.yml`）（[`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)、[`1fd92d0`](https://github.com/cooodyli/bridgeSwarm/commit/1fd92d0)、[`2bfc70d`](https://github.com/cooodyli/bridgeSwarm/commit/2bfc70d)）。
+  - 可复现基准测试套件（`internal/benchmark/swarm_bench_test.go`）、`docs/BENCHMARK.md`、交互式 `docs/benchmark-report.html`、中英双语 README、像素风视觉资产与 Live 实时自动聚焦拓扑 GIF（[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)、[`9eb4410`](https://github.com/cooodyli/bridgeSwarm/commit/9eb4410)）。
 
-[0.1.0]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.0
+[0.1.1]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.1

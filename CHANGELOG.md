@@ -5,7 +5,7 @@ All notable changes to **bridgeSwarm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.1.0] - 2026-12-31
+## [0.1.1] - 2026-12-31
 
 ### Added
 
@@ -32,7 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Optional T3 Custom Frontend Package (`@bridgeswarm/t3-frontend`)**:
   - Standalone zero-dependency React components (`SwarmGlyph` 22×18 animated queen-bee, `SwarmLiveStrip`, `SwarmDetailsSection`, `SwarmPanel` with pure-English UI & custom theme-matched session switcher dropdown, `useSwarmLiveState`) and thin mounting patch (`integrations/t3-frontend-patch/`) ([`617f380`](https://github.com/cooodyli/bridgeSwarm/commit/617f380), [`38988c2`](https://github.com/cooodyli/bridgeSwarm/commit/38988c2), [`8606c14`](https://github.com/cooodyli/bridgeSwarm/commit/8606c14), [`2b6bf14`](https://github.com/cooodyli/bridgeSwarm/commit/2b6bf14), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)).
 - **Release Tooling, CI, Benchmarks & Documentation**:
-  - Cross-platform release packaging (`scripts/install.sh`, `scripts/install.ps1`, `scripts/package_release.sh`, PEP 427 `scripts/build_wheels.py`), GitHub Actions CI (`ci.yml`), and Release + PyPI OIDC Trusted Publishing (`release.yml`) ([`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)).
-  - Reproducible benchmark suite (`internal/benchmark/swarm_bench_test.go`), `docs/BENCHMARK.md`, interactive `docs/benchmark-report.html`, bilingual READMEs (`README.md`, `README.zh.md`), pixel-art brand assets, and live topology demo GIF ([`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)).
+  - Cross-platform release packaging (`scripts/install.sh`, `scripts/install.ps1`, `scripts/package_release.sh`, PEP 427 `scripts/build_wheels.py` with automatic GitHub raw/blob URL rewriting for PyPI README rendering), GitHub Actions CI (`ci.yml`), and Node 24 Release + PyPI OIDC Trusted Publishing (`release.yml`) ([`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c), [`1fd92d0`](https://github.com/cooodyli/bridgeSwarm/commit/1fd92d0), [`2bfc70d`](https://github.com/cooodyli/bridgeSwarm/commit/2bfc70d)).
+  - Reproducible benchmark suite (`internal/benchmark/swarm_bench_test.go`), `docs/BENCHMARK.md`, interactive `docs/benchmark-report.html`, bilingual READMEs (`README.md`, `README.zh.md`), pixel-art brand assets, and live topology demo GIF ([`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c), [`9eb4410`](https://github.com/cooodyli/bridgeSwarm/commit/9eb4410)).
 
-[0.1.0]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.0
+[0.1.1]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.1
