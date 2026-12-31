@@ -25,9 +25,13 @@ const WB = "#93c5fd"; // slightly deeper tint for back wing layer
 
 // Original 22x18 plump chibi queen-bee silhouette (eye slot x=5..6, y=9..10 swapped by active state).
 const BODY_PIXELS: ReadonlyArray<Pixel> = [
+  // Delicate curved forehead antennae (peeking cleanly in front of the crown)
+  [3, 5, O], [2, 4, O], [1, 4, O],
+  [4, 4, O], [4, 3, O], [3, 3, O],
+
   // Neat 3-point golden crown with tiny ruby gem
-  [5, 3, "#ffe88a"], [7, 3, "#ffe88a"], [9, 3, "#ffe88a"],
-  [5, 4, "#e6a62c"], [6, 4, "#f7c948"], [7, 4, "#e5536a"], [8, 4, "#f7c948"], [9, 4, "#e6a62c"],
+  [6, 3, "#ffe88a"], [8, 3, "#ffe88a"], [10, 3, "#ffe88a"],
+  [6, 4, "#e6a62c"], [7, 4, "#f7c948"], [8, 4, "#e5536a"], [9, 4, "#f7c948"], [10, 4, "#e6a62c"],
 
   // Top outline (y=5)
   [5, 5, O], [6, 5, O], [7, 5, O], [8, 5, O], [9, 5, O], [10, 5, O], [11, 5, O], [12, 5, O], [13, 5, O], [14, 5, O], [15, 5, O],
@@ -81,13 +85,13 @@ const EYE_SLEEP: ReadonlyArray<Pixel> = [
 
 // Soft slate pixel "z" floating top-left when resting
 const SLEEP_Z: ReadonlyArray<Pixel> = [
+  [0, 0, "#8b95a5"],
+  [1, 0, "#8b95a5"],
+  [2, 0, "#8b95a5"],
+  [1, 1, "#8b95a5"],
+  [0, 2, "#8b95a5"],
   [1, 2, "#8b95a5"],
   [2, 2, "#8b95a5"],
-  [3, 2, "#8b95a5"],
-  [2, 3, "#8b95a5"],
-  [1, 4, "#8b95a5"],
-  [2, 4, "#8b95a5"],
-  [3, 4, "#8b95a5"],
 ];
 
 // Wing frame A: fuller double-layered translucent wings resting gracefully above the back
