@@ -1039,6 +1039,92 @@ body {
 .ov-tasks-text strong { font-weight: 650; color: var(--sw-fg); }
 .ov-tasks-text span { font-weight: 400; color: var(--sw-fg-muted); }
 
+/* Surfaced Running tasks spotlight card */
+.ov-running-card {
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--sw-primary) 26%, var(--sw-card-border));
+  background: var(--sw-card);
+  overflow: hidden;
+}
+.ov-running-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  font-size: 12.5px;
+  color: var(--sw-fg);
+}
+.ov-running-head strong {
+  font-weight: 650;
+}
+.ov-running-count {
+  font-family: var(--sw-mono);
+  font-size: 11px;
+  color: var(--sw-fg-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ov-running-pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--sw-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sw-primary) 20%, transparent);
+  flex: none;
+  animation: ov-run-pulse 2s ease-in-out infinite;
+}
+@keyframes ov-run-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--sw-primary) 22%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--sw-primary) 8%, transparent); }
+}
+.ov-running-list {
+  border-top: 1px solid var(--sw-line);
+  display: flex;
+  flex-direction: column;
+}
+.ov-running-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+}
+.ov-running-row + .ov-running-row {
+  border-top: 1px solid var(--sw-line);
+}
+.ov-running-row-left {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ov-running-spin {
+  margin-top: 2px;
+  flex: none;
+}
+.ov-running-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.ov-running-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--sw-fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-running-act {
+  font-size: 11.5px;
+  color: var(--sw-fg-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .ov-threads-wrap {
   display: flex;
   flex-direction: column;

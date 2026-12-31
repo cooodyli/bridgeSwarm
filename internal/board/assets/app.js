@@ -461,6 +461,7 @@
     if (!snap) return { items: [], groups: [], total: 0, done: 0, active: 0, waiting: 0 };
     const list = visibleMembers(snap);
     const byName = new Map(list.map((m) => [m.name, m]));
+    const allByName = new Map((snap.members || []).map((m) => [m.name, m]));
     const msgs = graphMsgs(snap);
     const doneSet = workerDoneSet(msgs);
     const plan = parsePlan(snap) || {};
@@ -491,8 +492,9 @@
     const seen = new Set();
     const addName = (n) => {
       if (!n || typeof n !== 'string' || seen.has(n)) return;
+      const rawM = allByName.get(n);
+      if (rawM && (rawM.role === 'coordinator' || rawM.name === 'coordinator' || isRoleWorker(rawM))) return;
       const m = byName.get(n);
-      if (m && (m.role === 'coordinator' || m.name === 'coordinator')) return;
       if (!m && !planTasks[n]) return;
       seen.add(n);
       orderedNames.push(n);
@@ -518,8 +520,9 @@
         : (briefByAgent.get(name) || `Assigned to @${name}`);
       const last = latestByAgent.get(name);
       const donePost = donePostByAgent.get(name);
-      const excerpt = (isWorking && m?.activity)
-        ? m.activity
+      const liveActivity = (m?.activity || m?.status_text || '').trim();
+      const excerpt = (isWorking && liveActivity)
+        ? liveActivity
         : (isDone && donePost?.text ? donePost.text : (last?.text || ''));
       const lastSeq = (isDone && donePost?.seq) || Number(m?.lastPostSeq) || last?.seq || 0;
       const item = { name, title, status, member: m, isWorking, isDone, isKilled, excerpt, lastSeq, groupTitle: '' };
@@ -1210,7 +1213,7 @@
       return;
     }
     const openKey = [...state.ovOpenAcc].sort().join(',');
-    const key = `${openKey}|${data.done}/${data.total}|${data.active}|${data.items.map((i) => `${i.name}:${i.status}:${i.title}`).join(',')}`;
+    const key = `${openKey}|${data.done}/${data.total}|${data.active}|${data.items.map((i) => `${i.name}:${i.status}:${i.title}:${i.isWorking ? i.excerpt : ''}`).join(',')}`;
     if (key === state.lastSummaryKey && el.children.length > 0) return;
     state.lastSummaryKey = key;
 
@@ -1230,6 +1233,35 @@
         `</div>`;
     };
 
+    let html = '';
+
+    // Surfaced Running tasks spotlight card (shown only when runningTasks.length > 0)
+    const runningItems = data.items.filter((it) => it.status === 'active');
+    if (runningItems.length > 0) {
+      html += `<section class="ov-running-card" data-testid="ov-running-card">` +
+        `<div class="ov-running-head">` +
+        `<span class="ov-running-pulse-dot" aria-hidden="true"></span>` +
+        `<strong>Running</strong>` +
+        `<span class="ov-running-count">${runningItems.length}</span>` +
+        `</div>` +
+        `<div class="ov-running-list">` +
+        runningItems.map((it) => {
+          const act = (it.member?.activity || it.member?.status_text || it.excerpt || '').trim();
+          return `<div class="ov-running-row">` +
+            `<div class="ov-running-row-left">` +
+            `<span class="tk-st-ico is-active ov-running-spin"><span class="work-spin"></span></span>` +
+            `<div class="ov-running-row-text">` +
+            `<div class="ov-running-title">${esc(it.title)}</div>` +
+            (act ? `<div class="ov-running-act">${esc(act)}</div>` : '') +
+            `</div>` +
+            `</div>` +
+            `${renderAssigneePill(it, src)}` +
+            `</div>`;
+        }).join('') +
+        `</div>` +
+        `</section>`;
+    }
+
     const allDone = data.total > 0 && data.done >= data.total;
     const summaryIco = allDone
       ? `<span class="ov-tasks-ico is-done" aria-hidden="true">${ICON_CHECK}</span>`
@@ -1238,7 +1270,7 @@
           : '<span class="ov-tasks-ico is-waiting" aria-hidden="true"><span class="tk-dot"></span></span>');
 
     const allOpen = state.ovOpenAcc.has('__all_tasks');
-    let html = `<section class="ov-acc ov-tasks-bar${allOpen ? ' open' : ''}" data-acc-id="__all_tasks">` +
+    html += `<section class="ov-acc ov-tasks-bar${allOpen ? ' open' : ''}" data-acc-id="__all_tasks">` +
       `<button type="button" class="ov-acc-btn" data-toggle-acc="__all_tasks" aria-expanded="${allOpen}">` +
       `<span class="ov-tasks-left">${summaryIco}<span class="ov-tasks-text"><strong>${data.done} of ${data.total}</strong> <span>tasks done</span></span></span>` +
       `<span class="ov-acc-meta">${chevronDown}</span>` +
