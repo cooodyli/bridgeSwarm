@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.0-2563EB?style=flat-square" alt="Version 0.1.0" />
+  <a href="https://pypi.org/project/bridgeswarm/"><img src="https://img.shields.io/pypi/v/bridgeswarm?style=flat-square&color=3B82F6" alt="PyPI" /></a>
   <img src="https://img.shields.io/badge/go-1.26%2B-00ADD8?style=flat-square" alt="Go 1.26+" />
   <img src="https://img.shields.io/badge/CGO__ENABLED-0-0EA5E9?style=flat-square" alt="CGO_ENABLED=0" />
   <img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT License" />
@@ -37,10 +37,10 @@
 
 ## 界面预览（Hive Board）
 
-**Overview — 跨模型实时拓扑与回放**
+**Overview — 跨模型实时拓扑（自动缩放聚焦）**
 
 <p align="center">
-  <img src="docs/assets/demo-topology.gif" alt="bridgeSwarm Hive Board 实时拓扑与回放动图" width="100%" />
+  <img src="docs/assets/demo-topology.gif" alt="bridgeSwarm Hive Board 跨模型实时拓扑自动聚焦动图" width="100%" />
 </p>
 
 **Tasks · Board · Members**
@@ -56,6 +56,12 @@
 标准用法**无需修改 T3 Code 源码或重编前端**。
 
 ### 1. 安装 `bswarm`、Hive Board（`:19388`）与 Skills
+
+**PyPI 安装（`pip` / `uv`）：**
+```bash
+pip install bridgeswarm      # 或: uv tool install bridgeswarm
+bswarm install
+```
 
 **macOS / Linux（一行安装）：**
 ```bash

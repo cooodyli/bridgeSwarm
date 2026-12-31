@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.1.0-2563EB?style=flat-square" alt="Version 0.1.0" />
+  <a href="https://pypi.org/project/bridgeswarm/"><img src="https://img.shields.io/pypi/v/bridgeswarm?style=flat-square&color=3B82F6" alt="PyPI" /></a>
   <img src="https://img.shields.io/badge/go-1.26%2B-00ADD8?style=flat-square" alt="Go 1.26+" />
   <img src="https://img.shields.io/badge/CGO__ENABLED-0-0EA5E9?style=flat-square" alt="CGO_ENABLED=0" />
   <img src="https://img.shields.io/badge/license-MIT-10B981?style=flat-square" alt="MIT License" />
@@ -37,10 +37,10 @@ Instead of pushing deterministic scheduling, stall polling, and pre-verification
 
 ## Hive Board Showcase
 
-**Overview — Live Cross-Model Topology & Replay**
+**Overview — Live Cross-Model Topology (Auto-Follow Camera)**
 
 <p align="center">
-  <img src="docs/assets/demo-topology.gif" alt="bridgeSwarm Hive Board Live Topology & Replay" width="100%" />
+  <img src="docs/assets/demo-topology.gif" alt="bridgeSwarm Hive Board Live Topology Auto-Follow" width="100%" />
 </p>
 
 **Tasks · Board · Members**
@@ -56,6 +56,12 @@ Instead of pushing deterministic scheduling, stall polling, and pre-verification
 No T3 Code source patches or frontend rebuilds are required for standard usage.
 
 ### 1. Install `bswarm`, Hive Board (`:19388`), and Skills
+
+**PyPI (`pip` / `uv`):**
+```bash
+pip install bridgeswarm      # or: uv tool install bridgeswarm
+bswarm install
+```
 
 **macOS / Linux (one-liner):**
 ```bash
