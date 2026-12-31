@@ -214,20 +214,20 @@ func cmdWatch(ctx context.Context, args []string, globalHome string, stdout, std
 	fs := flag.NewFlagSet("watch", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	home := fs.String("home", "", "override data root")
-	swarmID := fs.String("swarm", "", "swarm ID")
+	swarmID := fs.String("swarm", "", "swarm ID (optional; defaults to most recently updated swarm)")
 	swarmIDAlias := fs.String("swarm-id", "", "swarm ID (alias)")
+	tab := fs.String("tab", "overview", "initial tab: overview, tasks, board, members, raw")
 	interval := fs.Duration("interval", time.Second, "poll interval")
 	limit := fs.Int("limit", 15, "number of recent board messages to display")
-	once := fs.Bool("once", false, "render once and exit")
+	width := fs.Int("width", 0, "viewport width in columns (optional)")
+	height := fs.Int("height", 0, "viewport height in rows (optional)")
+	once := fs.Bool("once", false, "render a single frame to stdout and exit")
 	t3DB := fs.String("t3-db", "", "path to T3 statev2.sqlite")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 
 	id := firstNonEmpty(*swarmID, *swarmIDAlias, fs.Arg(0))
-	if id == "" {
-		return fmt.Errorf("watch: swarm ID is required (usage: bswarm watch <swarmId>)")
-	}
 
 	reader := t3driver.NewSQLiteReader(*t3DB)
 	defer reader.Close()
@@ -235,8 +235,11 @@ func cmdWatch(ctx context.Context, args []string, globalHome string, stdout, std
 	return watch.Run(ctx, watch.Options{
 		DataRoot: resolveDataRoot(*home, globalHome),
 		SwarmID:  id,
+		Tab:      *tab,
 		Interval: *interval,
 		Limit:    *limit,
+		Width:    *width,
+		Height:   *height,
 		Once:     *once,
 		Out:      stdout,
 		LiveStatus: func(ctx context.Context, threadID string) (string, string, bool) {

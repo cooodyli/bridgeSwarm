@@ -2,42 +2,150 @@ package watch
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
 
 	"bridgeswarm/internal/swarm"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 )
 
 // LiveStatusFunc optionally enriches a member's status and activity using an external
 // runtime reader (such as T3's read-only SQLite state reader).
 type LiveStatusFunc func(ctx context.Context, threadID string) (status string, activity string, ok bool)
 
-// Options configures the terminal watcher (`bswarm watch <swarmId>`).
-type Options struct {
-	DataRoot   string
-	SwarmID    string
-	Interval   time.Duration
-	Limit      int
-	Once       bool
-	Out        io.Writer
-	LiveStatus LiveStatusFunc
+// Tab identifies one of the 5 TUI tabs aligned 1:1 with the Hive Board Sidebar.
+type Tab int
+
+const (
+	TabOverview Tab = iota
+	TabTasks
+	TabBoard
+	TabMembers
+	TabRaw
+)
+
+// ParseTab parses a CLI tab name into a Tab value.
+func ParseTab(name string) Tab {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "tasks", "2":
+		return TabTasks
+	case "board", "3":
+		return TabBoard
+	case "members", "team", "4":
+		return TabMembers
+	case "raw", "5":
+		return TabRaw
+	default:
+		return TabOverview
+	}
 }
 
-// Run polls the swarm store and renders a live terminal dashboard until ctx is cancelled
-// (or once when opts.Once is true).
-func Run(ctx context.Context, opts Options) error {
-	if strings.TrimSpace(opts.SwarmID) == "" {
-		return fmt.Errorf("watch: swarm ID is required")
+// Options configures the Bubble Tea terminal watcher (`bswarm watch [swarmId]`).
+type Options struct {
+	DataRoot      string
+	AGYBrainRoots []string
+	SwarmID       string
+	Tab           string
+	Interval      time.Duration
+	Limit         int
+	Width         int
+	Height        int
+	Once          bool
+	Out           io.Writer
+	LiveStatus    LiveStatusFunc
+}
+
+type (
+	pollTickMsg   time.Time
+	animTickMsg   time.Time
+	replayTickMsg time.Time
+	snapshotMsg   struct {
+		snap       *swarm.SwarmSnapshot
+		rawMembers string
+		rawBoard   string
+		err        error
 	}
+)
+
+// Model implements tea.Model for the 5-tab Bubble Tea + Lip Gloss swarm watcher.
+type Model struct {
+	ctx        context.Context
+	target     DiscoveredSwarm
+	liveStatus LiveStatusFunc
+	interval   time.Duration
+
+	snap       *swarm.SwarmSnapshot
+	rawMembers string
+	rawBoard   string
+	lastErr    error
+
+	width  int
+	height int
+
+	activeTab Tab
+	scrollY   int
+
+	// Overview state
+	allLinks      bool
+	replayMode    bool
+	replayPlaying bool
+	replayIdx     int
+	spinnerFrame  int
+	pulsePhase    float64
+
+	// Tasks state
+	tasksByThread bool // false = Status (Running -> Waiting -> Done), true = Thread (plan.threads)
+
+	// Board state
+	searchMode  bool
+	searchQuery string
+
+	// Raw state
+	rawShowBoard bool // false = members.json, true = board.jsonl
+}
+
+// NewModel builds an initialized Bubble Tea Model for the given target and snapshot.
+func NewModel(ctx context.Context, target DiscoveredSwarm, snap *swarm.SwarmSnapshot, opts Options) *Model {
+	w := opts.Width
+	if w <= 0 {
+		w = 104
+	}
+	h := opts.Height
+	if h <= 0 {
+		h = 34
+	}
+	interval := opts.Interval
+	if interval <= 0 {
+		interval = time.Second
+	}
+	rawMembers, rawBoard := readRawFiles(target.Dir)
+	return &Model{
+		ctx:        ctx,
+		target:     target,
+		liveStatus: opts.LiveStatus,
+		interval:   interval,
+		snap:       snap,
+		rawMembers: rawMembers,
+		rawBoard:   rawBoard,
+		width:      w,
+		height:     h,
+		activeTab:  ParseTab(opts.Tab),
+		pulsePhase: 0.45,
+	}
+}
+
+// Run launches the Bubble Tea interactive TUI or renders a single frame when opts.Once is true.
+func Run(ctx context.Context, opts Options) error {
 	if opts.Interval <= 0 {
 		opts.Interval = time.Second
-	}
-	if opts.Limit <= 0 {
-		opts.Limit = 15
 	}
 	if opts.Out == nil {
 		opts.Out = os.Stdout
@@ -47,146 +155,1031 @@ func Run(ctx context.Context, opts Options) error {
 		dataRoot = swarm.DefaultDataRoot()
 	}
 
-	store := swarm.NewStore(dataRoot, opts.SwarmID)
-
-	render := func() error {
-		snap, err := store.Snapshot()
-		if err != nil {
-			return err
-		}
-		if !opts.Once {
-			_, _ = io.WriteString(opts.Out, "\033[2J\033[H")
-		}
-		RenderSnapshot(ctx, opts.Out, snap, opts.Limit, opts.LiveStatus)
-		return nil
-	}
-
-	if err := render(); err != nil {
+	target, err := ResolveSwarmDir(dataRoot, opts.SwarmID, opts.AGYBrainRoots)
+	if err != nil {
 		return err
 	}
+
+	snap, err := LoadEnrichedSnapshot(ctx, target, opts.LiveStatus)
+	if err != nil {
+		return err
+	}
+
+	m := NewModel(ctx, target, snap, opts)
+
 	if opts.Once {
-		return nil
+		_, err := fmt.Fprintln(opts.Out, m.View())
+		return err
 	}
 
-	ticker := time.NewTicker(opts.Interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-			if err := render(); err != nil {
-				fmt.Fprintf(opts.Out, "\n[watch error] %v\n", err)
-			}
-		}
-	}
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithOutput(opts.Out))
+	_, err = p.Run()
+	return err
 }
 
-// RenderSnapshot writes a formatted terminal view of a swarm snapshot to w.
-func RenderSnapshot(ctx context.Context, w io.Writer, snap *swarm.SwarmSnapshot, msgLimit int, liveStatus LiveStatusFunc) {
+// RenderSnapshot renders a single Overview frame of snap to w (compatibility helper).
+func RenderSnapshot(ctx context.Context, w io.Writer, snap *swarm.SwarmSnapshot, _ int, liveStatus LiveStatusFunc) {
 	if snap == nil {
 		fmt.Fprintln(w, "(no swarm data)")
 		return
 	}
-	if msgLimit <= 0 {
-		msgLimit = 15
-	}
-
-	title := snap.Members.Title
-	if strings.TrimSpace(title) == "" {
-		title = snap.Meta.SwarmID
-	}
-
-	p := snap.Progress
-	bar := progressBar(p.Percent, 20)
-
-	fmt.Fprintf(w, "bridgeSwarm  %s\n", title)
-	fmt.Fprintf(w, "Swarm: %s   Driver: %s   Head: #%d   Updated: %s\n",
-		nonEmpty(snap.Meta.SwarmID, "unknown"),
-		nonEmpty(snap.Meta.Driver, "t3"),
-		snap.Head,
-		time.Now().Format("15:04:05"),
-	)
-	fmt.Fprintf(w, "Progress: [%s] %d%%  (done:%d working:%d waiting:%d stopped:%d killed:%d / total:%d)\n",
-		bar, p.Percent, p.Done, p.Working, p.Waiting, p.Stopped, p.Killed, p.Total,
-	)
-	if snap.Plan != nil && snap.Plan.Goal != nil && strings.TrimSpace(snap.Plan.Goal.Title) != "" {
-		fmt.Fprintf(w, "Goal: %s\n", snap.Plan.Goal.Title)
-	}
-
-	fmt.Fprintln(w, strings.Repeat("─", 84))
-	fmt.Fprintf(w, "%-16s %-11s %-10s %-18s %s\n", "MEMBER", "ROLE", "STATUS", "MODEL", "ACTIVITY")
-
-	names := make([]string, 0, len(snap.Members.Members))
-	for name := range snap.Members.Members {
-		names = append(names, name)
-	}
-	sort.Slice(names, func(i, j int) bool {
-		ri := snap.Members.Members[names[i]].Role
-		rj := snap.Members.Members[names[j]].Role
-		if ri == swarm.RoleCoordinator && rj != swarm.RoleCoordinator {
-			return true
-		}
-		if rj == swarm.RoleCoordinator && ri != swarm.RoleCoordinator {
-			return false
-		}
-		return names[i] < names[j]
-	})
-
-	for _, name := range names {
-		m := snap.Members.Members[name]
-		if m == nil {
-			continue
-		}
-		status := m.EffectiveStatus()
-		activity := m.Activity
-		if liveStatus != nil && !m.Killed {
+	if liveStatus != nil {
+		for _, m := range snap.Members.Members {
+			if m == nil || m.Killed {
+				continue
+			}
 			if tid := m.EffectiveThreadID(); tid != "" {
 				if st, act, ok := liveStatus(ctx, tid); ok {
-					if st != "" {
-						status = st
-					}
 					if act != "" {
-						activity = act
+						m.Activity = act
+					}
+					if st == "working" {
+						m.WakeMode = swarm.WakeWorking
+					} else if st == "waiting" && m.WakeMode == swarm.WakeWorking {
+						m.WakeMode = swarm.WakeMentions
 					}
 				}
 			}
 		}
-		model := m.AppliedModel
-		if model == "" {
-			model = m.Model
+		snap.Progress = swarm.ComputeProgress(snap.Members, snap.Plan, snap.Messages)
+	}
+	m := NewModel(ctx, DiscoveredSwarm{SwarmID: snap.Meta.SwarmID, Dir: snap.Dir, Source: snap.Meta.Source}, snap, Options{
+		Width:  104,
+		Height: 34,
+	})
+	fmt.Fprintln(w, m.View())
+}
+
+func (m *Model) Init() tea.Cmd {
+	return tea.Batch(
+		m.pollCmd(),
+		m.animCmd(),
+	)
+}
+
+func (m *Model) pollCmd() tea.Cmd {
+	return tea.Tick(m.interval, func(t time.Time) tea.Msg {
+		return pollTickMsg(t)
+	})
+}
+
+func (m *Model) animCmd() tea.Cmd {
+	return tea.Tick(120*time.Millisecond, func(t time.Time) tea.Msg {
+		return animTickMsg(t)
+	})
+}
+
+func (m *Model) replayCmd() tea.Cmd {
+	return tea.Tick(950*time.Millisecond, func(t time.Time) tea.Msg {
+		return replayTickMsg(t)
+	})
+}
+
+func (m *Model) reloadSnapshotCmd() tea.Cmd {
+	return func() tea.Msg {
+		snap, err := LoadEnrichedSnapshot(m.ctx, m.target, m.liveStatus)
+		rawMembers, rawBoard := readRawFiles(m.target.Dir)
+		return snapshotMsg{
+			snap:       snap,
+			rawMembers: rawMembers,
+			rawBoard:   rawBoard,
+			err:        err,
 		}
-		if model == "" {
-			model = m.DesiredModel
+	}
+}
+
+func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		if msg.Width > 0 {
+			m.width = msg.Width
 		}
-		fmt.Fprintf(w, "%-16s %-11s %-10s %-18s %s\n",
-			truncate(name, 16),
-			truncate(nonEmpty(m.Role, swarm.RoleWorker), 11),
-			statusBadge(status),
-			truncate(nonEmpty(model, "-"), 18),
-			truncate(nonEmpty(activity, "-"), 36),
-		)
+		if msg.Height > 0 {
+			m.height = msg.Height
+		}
+		return m, nil
+
+	case pollTickMsg:
+		return m, tea.Batch(m.reloadSnapshotCmd(), m.pollCmd())
+
+	case animTickMsg:
+		m.spinnerFrame = (m.spinnerFrame + 1) % len(spinnerFrames)
+		m.pulsePhase += 0.12
+		if m.pulsePhase > 0.92 {
+			m.pulsePhase = 0.08
+		}
+		return m, m.animCmd()
+
+	case replayTickMsg:
+		if !m.replayMode || !m.replayPlaying {
+			return m, nil
+		}
+		total := m.msgCount()
+		if total == 0 || m.replayIdx >= total-1 {
+			// Completed replay -> cleanly return to Live mode.
+			m.replayMode = false
+			m.replayPlaying = false
+			return m, nil
+		}
+		m.replayIdx++
+		m.pulsePhase = 0.12
+		return m, m.replayCmd()
+
+	case snapshotMsg:
+		if msg.err != nil {
+			m.lastErr = msg.err
+			return m, nil
+		}
+		m.lastErr = nil
+		m.snap = msg.snap
+		m.rawMembers = msg.rawMembers
+		m.rawBoard = msg.rawBoard
+		if m.replayMode && m.replayIdx >= m.msgCount() && m.msgCount() > 0 {
+			m.replayIdx = m.msgCount() - 1
+		}
+		return m, nil
+
+	case tea.KeyMsg:
+		return m.handleKey(msg)
+	}
+	return m, nil
+}
+
+func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	k := msg.String()
+
+	// Board search input mode.
+	if m.searchMode {
+		switch k {
+		case "ctrl+c":
+			return m, tea.Quit
+		case "esc":
+			m.searchMode = false
+			m.searchQuery = ""
+			m.scrollY = 0
+			return m, nil
+		case "enter":
+			m.searchMode = false
+			m.scrollY = 0
+			return m, nil
+		case "backspace":
+			runes := []rune(m.searchQuery)
+			if len(runes) > 0 {
+				m.searchQuery = string(runes[:len(runes)-1])
+				m.scrollY = 0
+			}
+			return m, nil
+		default:
+			if msg.Type == tea.KeyRunes {
+				m.searchQuery += string(msg.Runes)
+				m.scrollY = 0
+			}
+			return m, nil
+		}
 	}
 
-	fmt.Fprintln(w, strings.Repeat("─", 84))
-	fmt.Fprintf(w, "BOARD (latest %d of %d)\n", minInt(msgLimit, len(snap.Messages)), len(snap.Messages))
+	switch k {
+	case "q", "ctrl+c":
+		return m, tea.Quit
 
-	start := 0
-	if len(snap.Messages) > msgLimit {
-		start = len(snap.Messages) - msgLimit
+	// Tab switching.
+	case "1":
+		m.activeTab = TabOverview
+		m.scrollY = 0
+	case "2":
+		m.activeTab = TabTasks
+		m.scrollY = 0
+	case "3":
+		m.activeTab = TabBoard
+		m.scrollY = 0
+	case "4":
+		m.activeTab = TabMembers
+		m.scrollY = 0
+	case "5":
+		m.activeTab = TabRaw
+		m.scrollY = 0
+	case "tab":
+		m.activeTab = (m.activeTab + 1) % 5
+		m.scrollY = 0
+	case "shift+tab":
+		m.activeTab = (m.activeTab + 4) % 5
+		m.scrollY = 0
+
+	// Scrolling.
+	case "j", "down":
+		m.scrollY++
+	case "k", "up":
+		if m.scrollY > 0 {
+			m.scrollY--
+		}
+	case "pgdown":
+		m.scrollY += 8
+	case "pgup":
+		m.scrollY -= 8
+		if m.scrollY < 0 {
+			m.scrollY = 0
+		}
+
+	// Overview controls.
+	case "a":
+		if m.activeTab == TabOverview {
+			m.allLinks = !m.allLinks
+		}
+	case "r":
+		if m.activeTab == TabOverview {
+			if m.replayMode && m.replayPlaying {
+				m.replayMode = false
+				m.replayPlaying = false
+				return m, nil
+			}
+			if m.msgCount() > 0 {
+				m.replayMode = true
+				m.replayPlaying = true
+				m.replayIdx = 0
+				m.pulsePhase = 0.12
+				return m, m.replayCmd()
+			}
+		}
+	case " ":
+		if m.activeTab == TabOverview && m.msgCount() > 0 {
+			if !m.replayMode {
+				m.replayMode = true
+				m.replayPlaying = false
+				m.replayIdx = m.msgCount() - 1
+				return m, nil
+			}
+			m.replayPlaying = !m.replayPlaying
+			if m.replayPlaying {
+				if m.replayIdx >= m.msgCount()-1 {
+					m.replayIdx = 0
+				}
+				return m, m.replayCmd()
+			}
+		}
+	case "left":
+		if m.activeTab == TabOverview && m.msgCount() > 0 {
+			if !m.replayMode {
+				m.replayMode = true
+				m.replayIdx = m.msgCount() - 1
+			}
+			m.replayPlaying = false
+			if m.replayIdx > 0 {
+				m.replayIdx--
+			}
+			m.pulsePhase = 0.45
+		}
+	case "right":
+		if m.activeTab == TabOverview && m.msgCount() > 0 {
+			if !m.replayMode {
+				m.replayMode = true
+				m.replayIdx = 0
+			}
+			m.replayPlaying = false
+			if m.replayIdx < m.msgCount()-1 {
+				m.replayIdx++
+			}
+			m.pulsePhase = 0.45
+		}
+	case "l":
+		if m.activeTab == TabOverview {
+			m.replayMode = false
+			m.replayPlaying = false
+		}
+
+	// Tasks / Raw toggle.
+	case "s":
+		switch m.activeTab {
+		case TabTasks:
+			m.tasksByThread = !m.tasksByThread
+			m.scrollY = 0
+		case TabRaw:
+			m.rawShowBoard = !m.rawShowBoard
+			m.scrollY = 0
+		}
+
+	// Board quick search.
+	case "/":
+		if m.activeTab == TabBoard {
+			m.searchMode = true
+		}
 	}
-	if len(snap.Messages) == 0 {
-		fmt.Fprintln(w, "  (no messages yet)")
+
+	return m, nil
+}
+
+func (m *Model) msgCount() int {
+	if m.snap == nil {
+		return 0
 	}
-	for _, msg := range snap.Messages[start:] {
+	return len(m.snap.Messages)
+}
+
+func (m *Model) View() string {
+	if m.snap == nil {
+		return styleMuted.Render("Loading swarm...")
+	}
+
+	w := m.width
+	if w < 56 {
+		w = 56
+	}
+	h := m.height
+	if h < 18 {
+		h = 18
+	}
+
+	header := m.renderHeader(w)
+	footer := m.renderFooter(w)
+
+	headerLines := strings.Count(header, "\n") + 1
+	footerLines := strings.Count(footer, "\n") + 1
+	bodyH := h - headerLines - footerLines - 2
+	if bodyH < 8 {
+		bodyH = 8
+	}
+
+	var body string
+	switch m.activeTab {
+	case TabOverview:
+		body = m.renderOverview(w, bodyH)
+	case TabTasks:
+		body = m.renderTasks(w, bodyH)
+	case TabBoard:
+		body = m.renderBoard(w, bodyH)
+	case TabMembers:
+		body = m.renderMembers(w, bodyH)
+	case TabRaw:
+		body = m.renderRaw(w, bodyH)
+	}
+
+	return header + "\n" + body + "\n" + footer
+}
+
+func (m *Model) renderHeader(w int) string {
+	title := strings.TrimSpace(m.snap.Members.Title)
+	if title == "" {
+		title = m.snap.Meta.SwarmID
+	}
+
+	var statusBadge string
+	totalMsgs := m.msgCount()
+	switch {
+	case m.replayMode && m.replayPlaying:
+		statusBadge = styleReplayBadge.Render(fmt.Sprintf("▶ Replaying %d/%d", m.replayIdx+1, totalMsgs))
+	case m.replayMode:
+		statusBadge = stylePausedBadge.Render(fmt.Sprintf("⏸ Paused %d/%d", m.replayIdx+1, totalMsgs))
+	default:
+		statusBadge = styleLiveBadge.Render("● Live")
+	}
+
+	p := m.snap.Progress
+	srcTag := styleMuted.Render(fmt.Sprintf("[%s]", nonEmpty(m.snap.Meta.Source, "bridgeswarm")))
+	topLeft := styleTitle.Render(truncate(title, maxInt(20, w-36))) + " " + srcTag
+	topRight := statusBadge + "  " + styleSub.Render(fmt.Sprintf("%d%% (%d/%d)", p.Percent, p.Done, p.Total))
+
+	gap := w - lipgloss.Width(topLeft) - lipgloss.Width(topRight)
+	if gap < 2 {
+		gap = 2
+	}
+	line1 := topLeft + strings.Repeat(" ", gap) + topRight
+
+	// 5 tabs: [1] Overview · [2] Tasks (done/total) · [3] Board (N) · [4] Members (N) · [5] Raw
+	memberCount := len(m.snap.Members.Members)
+	tabs := []struct {
+		tab   Tab
+		label string
+	}{
+		{TabOverview, "[1] Overview"},
+		{TabTasks, fmt.Sprintf("[2] Tasks (%d/%d)", p.Done, p.Total)},
+		{TabBoard, fmt.Sprintf("[3] Board (%d)", totalMsgs)},
+		{TabMembers, fmt.Sprintf("[4] Members (%d)", memberCount)},
+		{TabRaw, "[5] Raw"},
+	}
+
+	var tabParts []string
+	for _, t := range tabs {
+		if t.tab == m.activeTab {
+			tabParts = append(tabParts, styleTabActive.Render(t.label))
+		} else {
+			tabParts = append(tabParts, styleTabInactive.Render(t.label))
+		}
+	}
+	line2 := strings.Join(tabParts, styleMuted.Render("  ·  "))
+	divider := lipgloss.NewStyle().Foreground(colorBorder).Render(strings.Repeat("─", w))
+
+	return line1 + "\n" + line2 + "\n" + divider
+}
+
+func (m *Model) renderFooter(w int) string {
+	var hints string
+	switch m.activeTab {
+	case TabOverview:
+		linkState := "off"
+		if m.allLinks {
+			linkState = "on"
+		}
+		hints = fmt.Sprintf("1-5/Tab switch · a all links (%s) · r replay · Space pause · ←/→ step · l live · q quit", linkState)
+	case TabTasks:
+		mode := "Status"
+		if m.tasksByThread {
+			mode = "Thread"
+		}
+		hints = fmt.Sprintf("1-5/Tab switch · s group (%s) · j/k scroll · q quit", mode)
+	case TabBoard:
+		if m.searchMode {
+			hints = fmt.Sprintf("Search: %s_  (Enter apply · Esc clear)", m.searchQuery)
+		} else {
+			hints = "1-5/Tab switch · / search · j/k scroll · q quit"
+		}
+	case TabMembers:
+		hints = "1-5/Tab switch · j/k scroll · q quit"
+	case TabRaw:
+		view := "members.json"
+		if m.rawShowBoard {
+			view = "board.jsonl"
+		}
+		hints = fmt.Sprintf("1-5/Tab switch · s toggle (%s) · j/k scroll · q quit", view)
+	}
+	divider := lipgloss.NewStyle().Foreground(colorBorder).Render(strings.Repeat("─", w))
+	if m.lastErr != nil {
+		hints = fmt.Sprintf("[poll error: %v]  %s", m.lastErr, hints)
+	}
+	return divider + "\n" + styleFooter.Render(truncate(hints, w))
+}
+
+func (m *Model) renderOverview(w, bodyH int) string {
+	// 1. Compact rounded Goal card.
+	goalTitle := strings.TrimSpace(m.snap.Members.Title)
+	goalLine := fmt.Sprintf("Progress %d%% · %d done · %d working · %d waiting",
+		m.snap.Progress.Percent, m.snap.Progress.Done, m.snap.Progress.Working, m.snap.Progress.Waiting)
+	if m.snap.Plan != nil && m.snap.Plan.Goal != nil {
+		if strings.TrimSpace(m.snap.Plan.Goal.Title) != "" {
+			goalTitle = m.snap.Plan.Goal.Title
+		}
+		if strings.TrimSpace(m.snap.Plan.Goal.Line) != "" {
+			goalLine = m.snap.Plan.Goal.Line
+		}
+	}
+	goalHeader := lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render("GOAL") + "  " +
+		styleTitle.Render(truncate(goalTitle, maxInt(20, w-12)))
+	goalContent := goalHeader + "\n" + styleSub.Render(truncate(goalLine, maxInt(24, w-6)))
+	goalCard := styleGoalCard.Width(w - 2).Render(goalContent)
+	goalH := strings.Count(goalCard, "\n") + 1
+
+	// Determine visible messages & active message for Live vs Replay.
+	visibleMsgs := m.snap.Messages
+	var activeMsg *swarm.BoardMessage
+	if len(m.snap.Messages) > 0 {
+		if m.replayMode {
+			idx := clampInt(m.replayIdx, 0, len(m.snap.Messages)-1)
+			visibleMsgs = m.snap.Messages[:idx+1]
+			cp := m.snap.Messages[idx]
+			activeMsg = &cp
+		} else {
+			cp := m.snap.Messages[len(m.snap.Messages)-1]
+			activeMsg = &cp
+		}
+	}
+
+	// 3. Bottom 2-line structured Live Handoff Ticker.
+	tickerCard := m.renderHandoffTicker(w, activeMsg)
+	tickerH := strings.Count(tickerCard, "\n") + 1
+
+	// 2. Middle 360° Omnidirectional Braille Topology Canvas.
+	topoH := bodyH - goalH - tickerH
+	if topoH < 10 {
+		topoH = 10
+	}
+	topo := RenderTopology(TopologyRenderParams{
+		Snapshot:      m.snap,
+		Width:         w,
+		Height:        topoH,
+		AllLinks:      m.allLinks,
+		SpinnerFrame:  m.spinnerFrame,
+		PulsePhase:    m.pulsePhase,
+		ActiveMessage: activeMsg,
+		VisibleMsgs:   visibleMsgs,
+	})
+
+	return goalCard + "\n" + topo + "\n" + tickerCard
+}
+
+func (m *Model) renderHandoffTicker(w int, msg *swarm.BoardMessage) string {
+	innerW := maxInt(30, w-6)
+	if msg == nil {
+		content := styleMuted.Render("LIVE HANDOFF") + "\n" + styleMuted.Render("No board messages yet.")
+		return styleTickerCard.Width(w - 2).Render(content)
+	}
+
+	senderColor := memberColor(msg.Agent, m.isCoord(msg.Agent))
+	senderStr := lipgloss.NewStyle().Bold(true).Foreground(senderColor).Render(msg.Agent)
+
+	targetStr := styleMuted.Render("board")
+	if msg.All {
+		targetStr = lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render("@all")
+	} else if len(msg.Mentions) > 0 {
+		var pills []string
+		for _, t := range msg.Mentions {
+			tc := memberColor(t, m.isCoord(t))
+			pills = append(pills, lipgloss.NewStyle().Bold(true).Foreground(tc).Render("@"+t))
+		}
+		targetStr = strings.Join(pills, " ")
+	}
+
+	doneTag := ""
+	if swarm.IsDoneMessage(msg.Text) {
+		doneTag = "  " + styleDoneBadge.Render("✓ Done")
+	}
+
+	line1 := fmt.Sprintf("%s  %s %s %s%s",
+		styleMuted.Render(fmt.Sprintf("#%d", msg.Seq)),
+		senderStr,
+		styleMuted.Render("→"),
+		targetStr,
+		doneTag,
+	)
+
+	cleanText := strings.Join(strings.Fields(swarm.StripDonePrefix(msg.Text)), " ")
+	excerptLines := wrapLines(cleanText, innerW, 2)
+	line2 := styleSub.Render(strings.Join(excerptLines, "\n"))
+
+	return styleTickerCard.Width(w - 2).Render(line1 + "\n" + line2)
+}
+
+func (m *Model) renderTasks(w, bodyH int) string {
+	p := m.snap.Progress
+	bar := progressBar(p.Percent, minInt(32, maxInt(14, w-46)))
+	modeLabel := "Status (Running → Waiting → Done)"
+	if m.tasksByThread {
+		modeLabel = "Thread (plan.threads)"
+	}
+
+	var lines []string
+	lines = append(lines, fmt.Sprintf("Progress: [%s] %d%%   %s   %s",
+		lipgloss.NewStyle().Foreground(colorDone).Render(bar),
+		p.Percent,
+		styleSub.Render(fmt.Sprintf("done:%d working:%d waiting:%d killed:%d / total:%d", p.Done, p.Working, p.Waiting, p.Killed, p.Total)),
+		styleMuted.Render("View: "+modeLabel),
+	))
+	lines = append(lines, "")
+
+	latestByAgent := latestMessageByAgent(m.snap.Messages)
+
+	if m.tasksByThread && m.snap.Plan != nil && len(m.snap.Plan.Threads) > 0 {
+		wsMap := make(map[string]swarm.WorkstreamProgress, len(p.Workstreams))
+		for _, ws := range p.Workstreams {
+			wsMap[ws.Name] = ws
+		}
+		for _, th := range m.snap.Plan.Threads {
+			lines = append(lines, lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render("▸ "+nonEmpty(th.Title, th.ID)))
+			if strings.TrimSpace(th.Goal) != "" {
+				lines = append(lines, "  "+styleMuted.Render(truncate(th.Goal, w-4)))
+			}
+			for _, taskName := range th.Tasks {
+				ws, ok := wsMap[taskName]
+				if !ok {
+					ws = swarm.WorkstreamProgress{Name: taskName, Status: "queued"}
+				}
+				lines = append(lines, m.formatTaskRow(ws, latestByAgent[ws.Name], w-2))
+			}
+			lines = append(lines, "")
+		}
+	} else {
+		// Group by Status: Running -> Waiting -> Done -> Killed
+		groups := []struct {
+			title string
+			match func(swarm.WorkstreamProgress) bool
+		}{
+			{"RUNNING", func(ws swarm.WorkstreamProgress) bool { return ws.Status == "working" }},
+			{"WAITING", func(ws swarm.WorkstreamProgress) bool {
+				return ws.Status == "waiting" || ws.Status == "queued" || ws.Status == "stopped"
+			}},
+			{"DONE", func(ws swarm.WorkstreamProgress) bool { return ws.Status == "done" }},
+			{"KILLED", func(ws swarm.WorkstreamProgress) bool { return ws.Status == "killed" }},
+		}
+		for _, g := range groups {
+			var items []swarm.WorkstreamProgress
+			for _, ws := range p.Workstreams {
+				if g.match(ws) {
+					items = append(items, ws)
+				}
+			}
+			if len(items) == 0 {
+				continue
+			}
+			lines = append(lines, styleMuted.Render(fmt.Sprintf("%s (%d)", g.title, len(items))))
+			for _, ws := range items {
+				lines = append(lines, m.formatTaskRow(ws, latestByAgent[ws.Name], w-2))
+			}
+			lines = append(lines, "")
+		}
+		if len(p.Workstreams) == 0 {
+			lines = append(lines, styleMuted.Render("  (no worker tasks yet)"))
+		}
+	}
+
+	return viewportSlice(lines, m.scrollY, bodyH)
+}
+
+func (m *Model) formatTaskRow(ws swarm.WorkstreamProgress, lastMsg *swarm.BoardMessage, maxW int) string {
+	var badge string
+	switch ws.Status {
+	case "working":
+		badge = styleWorkingText.Render(spinnerFrames[m.spinnerFrame%len(spinnerFrames)] + " Working")
+	case "done":
+		badge = styleDoneBadge.Render("✓ Done   ")
+	case "killed":
+		badge = styleKilledText.Render("× Killed ")
+	default:
+		badge = styleWaitingText.Render("○ Waiting")
+	}
+
+	ac := memberColor(ws.Name, false)
+	assignee := lipgloss.NewStyle().Bold(true).Foreground(ac).Render("@" + ws.Name)
+
+	seqStr := ""
+	if ws.LastSeq > 0 {
+		seqStr = styleMuted.Render(fmt.Sprintf("#%d", ws.LastSeq))
+	}
+
+	desc := strings.TrimSpace(ws.Task)
+	if desc == "" && lastMsg != nil {
+		desc = strings.Join(strings.Fields(swarm.StripDonePrefix(lastMsg.Text)), " ")
+	}
+	if desc == "" {
+		desc = "(no task description)"
+	}
+
+	prefix := fmt.Sprintf("  %s  %-18s ", badge, assignee)
+	avail := maxW - lipgloss.Width(prefix) - lipgloss.Width(seqStr) - 3
+	if avail < 12 {
+		avail = 12
+	}
+	return fmt.Sprintf("%s%s  %s", prefix, styleSub.Render(truncate(desc, avail)), seqStr)
+}
+
+func (m *Model) renderBoard(w, bodyH int) string {
+	var lines []string
+	if m.searchQuery != "" || m.searchMode {
+		qBanner := fmt.Sprintf("Filter: %q", m.searchQuery)
+		if m.searchMode {
+			qBanner += " (typing...)"
+		}
+		lines = append(lines, lipgloss.NewStyle().Foreground(colorAccent).Render(qBanner), "")
+	}
+
+	queryLower := strings.ToLower(strings.TrimSpace(m.searchQuery))
+	bubbleW := minInt(w-8, maxInt(40, int(float64(w)*0.78)))
+
+	shown := 0
+	for _, msg := range m.snap.Messages {
+		if queryLower != "" {
+			hay := strings.ToLower(msg.Agent + " " + msg.Text)
+			if !strings.Contains(hay, queryLower) {
+				continue
+			}
+		}
+		shown++
+		isCoord := m.isCoord(msg.Agent)
+		ac := memberColor(msg.Agent, isCoord)
+		nameStyled := lipgloss.NewStyle().Bold(true).Foreground(ac).Render(msg.Agent)
+
+		modelTag := ""
+		if rec := m.snap.Members.Members[msg.Agent]; rec != nil {
+			if mod := memberModel(rec); mod != "" {
+				modelTag = " " + styleMuted.Render("· "+mod)
+			}
+		}
+
 		ts := msg.Time
 		if len(ts) >= 19 {
 			ts = ts[11:19]
 		}
-		snippet := strings.Join(strings.Fields(msg.Text), " ")
-		fmt.Fprintf(w, "  #%-3d %s %-12s %s\n", msg.Seq, ts, truncate(msg.Agent, 12), truncate(snippet, 56))
+		meta := styleMuted.Render(fmt.Sprintf("#%d %s", msg.Seq, ts))
+
+		header := nameStyled + modelTag + "  " + meta
+		bodyText := m.formatBoardMessageText(msg, bubbleW-4)
+
+		var bubble string
+		if isCoord {
+			bubble = styleCoordBubble.Width(bubbleW).Render(header + "\n" + bodyText)
+			pad := maxInt(0, w-lipgloss.Width(bubble))
+			bubble = indentBlock(bubble, pad)
+		} else {
+			bubble = styleWorkerBubble.Width(bubbleW).Render(header + "\n" + bodyText)
+		}
+
+		lines = append(lines, strings.Split(bubble, "\n")...)
+		lines = append(lines, "")
 	}
+
+	if shown == 0 {
+		lines = append(lines, styleMuted.Render("  (no matching board messages)"))
+	}
+	return viewportSlice(lines, m.scrollY, bodyH)
+}
+
+var mentionTokenRe = regexp.MustCompile(`@[a-zA-Z0-9][a-zA-Z0-9_-]*`)
+
+func (m *Model) formatBoardMessageText(msg swarm.BoardMessage, maxW int) string {
+	text := strings.TrimSpace(msg.Text)
+	var prefixParts []string
+	if swarm.IsDoneMessage(text) {
+		prefixParts = append(prefixParts, styleDoneBadge.Render("✓ Done"))
+		text = swarm.StripDonePrefix(text)
+	}
+
+	// Highlight @mentions with each member's color.
+	styled := mentionTokenRe.ReplaceAllStringFunc(text, func(tok string) string {
+		name := strings.TrimPrefix(tok, "@")
+		if strings.EqualFold(name, "all") {
+			return lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render(tok)
+		}
+		if _, ok := m.snap.Members.Members[name]; ok {
+			c := memberColor(name, m.isCoord(name))
+			return lipgloss.NewStyle().Bold(true).Foreground(c).Render(tok)
+		}
+		return tok
+	})
+
+	wrapped := strings.Join(wrapLines(strings.Join(strings.Fields(styled), " "), maxW, 6), "\n")
+	if len(prefixParts) > 0 {
+		return strings.Join(prefixParts, " ") + " " + wrapped
+	}
+	return wrapped
+}
+
+func (m *Model) renderMembers(w, bodyH int) string {
+	latestByAgent := latestMessageByAgent(m.snap.Messages)
+	doneByAgent := make(map[string]bool)
+	for _, msg := range m.snap.Messages {
+		if swarm.IsDoneMessage(msg.Text) {
+			doneByAgent[msg.Agent] = true
+		}
+	}
+
+	var coordName string
+	var coordRec *swarm.MemberRecord
+	var activeNames, standingByNames []string
+
+	for name, rec := range m.snap.Members.Members {
+		if rec == nil {
+			continue
+		}
+		if rec.Role == swarm.RoleCoordinator || name == "coordinator" {
+			coordName = name
+			coordRec = rec
+			continue
+		}
+		st := resolveTopoStatus(rec, doneByAgent[name], false)
+		if st == "working" {
+			activeNames = append(activeNames, name)
+		} else {
+			standingByNames = append(standingByNames, name)
+		}
+	}
+	sort.Strings(activeNames)
+	sort.Strings(standingByNames)
+
+	var lines []string
+	// Coordinator root of the vertical box-drawing tree.
+	if coordName == "" {
+		coordName = "coordinator"
+	}
+	coordTitle := lipgloss.NewStyle().Bold(true).Foreground(colorCoordGold).Render("◆ " + coordName)
+	coordMod := ""
+	if mod := memberModel(coordRec); mod != "" {
+		coordMod = "  " + styleMuted.Render(mod)
+	}
+	lines = append(lines, coordTitle+coordMod)
+
+	renderGroup := func(label string, names []string) {
+		if len(names) == 0 {
+			return
+		}
+		lines = append(lines, "│")
+		lines = append(lines, "├─ "+styleMuted.Render(fmt.Sprintf("%s (%d)", label, len(names))))
+		for i, name := range names {
+			rec := m.snap.Members.Members[name]
+			branch := "│  ├─ "
+			cont := "│  │  "
+			if i == len(names)-1 {
+				branch = "│  └─ "
+				cont = "│     "
+			}
+			st := resolveTopoStatus(rec, doneByAgent[name], false)
+			var stStr string
+			switch st {
+			case "working":
+				stStr = styleWorkingText.Render(spinnerFrames[m.spinnerFrame%len(spinnerFrames)] + " Working")
+			case "done":
+				stStr = styleDoneBadge.Render("✓ Done")
+			case "killed":
+				stStr = styleKilledText.Render("× Killed")
+			default:
+				stStr = styleWaitingText.Render("○ Waiting")
+			}
+
+			ac := memberColor(name, false)
+			nameStr := lipgloss.NewStyle().Bold(true).Foreground(ac).Render(name)
+			modStr := ""
+			if mod := memberModel(rec); mod != "" {
+				modStr = "  " + styleMuted.Render(mod)
+			}
+			lastMsg := latestByAgent[name]
+			seqStr := ""
+			if lastMsg != nil {
+				seqStr = "  " + styleMuted.Render(fmt.Sprintf("#%d", lastMsg.Seq))
+			}
+
+			lines = append(lines, branch+nameStr+"  "+stStr+modStr+seqStr)
+
+			task := ""
+			if m.snap.Plan != nil && m.snap.Plan.Tasks != nil {
+				task = strings.TrimSpace(m.snap.Plan.Tasks[name])
+			}
+			if task != "" {
+				lines = append(lines, cont+styleSub.Render("Task: "+truncate(task, maxInt(20, w-14))))
+			}
+			if rec != nil && strings.TrimSpace(rec.Activity) != "" && st == "working" {
+				lines = append(lines, cont+styleWorkingText.Render("Now: "+truncate(rec.Activity, maxInt(20, w-14))))
+			} else if lastMsg != nil {
+				excerpt := strings.Join(strings.Fields(swarm.StripDonePrefix(lastMsg.Text)), " ")
+				lines = append(lines, cont+styleMuted.Render(truncate(excerpt, maxInt(20, w-10))))
+			}
+		}
+	}
+
+	renderGroup("ACTIVE", activeNames)
+	renderGroup("STANDING BY", standingByNames)
+
+	if len(activeNames) == 0 && len(standingByNames) == 0 {
+		lines = append(lines, "└─ "+styleMuted.Render("(no workers yet)"))
+	}
+
+	return viewportSlice(lines, m.scrollY, bodyH)
+}
+
+func (m *Model) renderRaw(w, bodyH int) string {
+	var title, content string
+	if m.rawShowBoard {
+		title = "board.jsonl"
+		content = m.rawBoard
+		if strings.TrimSpace(content) == "" {
+			var buf strings.Builder
+			for _, msg := range m.snap.Messages {
+				b, _ := json.Marshal(msg)
+				buf.Write(b)
+				buf.WriteByte('\n')
+			}
+			content = buf.String()
+		}
+	} else {
+		title = "members.json"
+		content = m.rawMembers
+		if strings.TrimSpace(content) == "" {
+			b, _ := json.MarshalIndent(m.snap.Members, "", "  ")
+			content = string(b)
+		}
+	}
+
+	var lines []string
+	lines = append(lines, lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render(title)+"  "+styleMuted.Render("(press 's' to switch)"))
+	lines = append(lines, "")
+
+	for _, rawLine := range strings.Split(strings.TrimRight(content, "\n"), "\n") {
+		lines = append(lines, tintJSONLine(truncate(rawLine, maxInt(30, w-2))))
+	}
+	return viewportSlice(lines, m.scrollY, bodyH)
+}
+
+var jsonKeyRe = regexp.MustCompile(`"([^"]+)"\s*:`)
+
+func tintJSONLine(line string) string {
+	return jsonKeyRe.ReplaceAllStringFunc(line, func(tok string) string {
+		colonIdx := strings.LastIndex(tok, ":")
+		key := tok[:colonIdx]
+		return lipgloss.NewStyle().Foreground(colorJSONKey).Render(key) + ":"
+	})
+}
+
+func (m *Model) isCoord(agent string) bool {
+	if strings.EqualFold(agent, "coordinator") {
+		return true
+	}
+	if m.snap != nil {
+		if rec := m.snap.Members.Members[agent]; rec != nil && rec.Role == swarm.RoleCoordinator {
+			return true
+		}
+	}
+	return false
+}
+
+func readRawFiles(dir string) (membersJSON, boardJSONL string) {
+	if strings.TrimSpace(dir) == "" {
+		return "", ""
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "members.json")); err == nil {
+		// Pretty-print if valid JSON.
+		var parsed any
+		if json.Unmarshal(b, &parsed) == nil {
+			if pretty, err := json.MarshalIndent(parsed, "", "  "); err == nil {
+				membersJSON = string(pretty)
+			} else {
+				membersJSON = string(b)
+			}
+		} else {
+			membersJSON = string(b)
+		}
+	}
+	if b, err := os.ReadFile(filepath.Join(dir, "board.jsonl")); err == nil {
+		boardJSONL = string(b)
+	}
+	return membersJSON, boardJSONL
+}
+
+func latestMessageByAgent(msgs []swarm.BoardMessage) map[string]*swarm.BoardMessage {
+	out := make(map[string]*swarm.BoardMessage)
+	for i := range msgs {
+		cp := msgs[i]
+		out[cp.Agent] = &cp
+	}
+	return out
+}
+
+func viewportSlice(lines []string, scrollY, height int) string {
+	if height < 1 {
+		height = 1
+	}
+	maxScroll := len(lines) - height
+	if maxScroll < 0 {
+		maxScroll = 0
+	}
+	if scrollY > maxScroll {
+		scrollY = maxScroll
+	}
+	if scrollY < 0 {
+		scrollY = 0
+	}
+	end := scrollY + height
+	if end > len(lines) {
+		end = len(lines)
+	}
+	visible := append([]string{}, lines[scrollY:end]...)
+	for len(visible) < height {
+		visible = append(visible, "")
+	}
+	return strings.Join(visible, "\n")
+}
+
+func indentBlock(s string, spaces int) string {
+	if spaces <= 0 {
+		return s
+	}
+	pad := strings.Repeat(" ", spaces)
+	parts := strings.Split(s, "\n")
+	for i := range parts {
+		parts[i] = pad + parts[i]
+	}
+	return strings.Join(parts, "\n")
+}
+
+func wrapLines(s string, width, maxLines int) []string {
+	if width < 10 {
+		width = 10
+	}
+	if maxLines < 1 {
+		maxLines = 1
+	}
+	words := strings.Fields(s)
+	if len(words) == 0 {
+		return []string{""}
+	}
+	var out []string
+	cur := ""
+	for _, w := range words {
+		if cur == "" {
+			cur = w
+			continue
+		}
+		if lipgloss.Width(cur)+1+lipgloss.Width(w) <= width {
+			cur += " " + w
+		} else {
+			out = append(out, cur)
+			if len(out) >= maxLines {
+				out[maxLines-1] = truncate(out[maxLines-1]+" …", width)
+				return out
+			}
+			cur = w
+		}
+	}
+	if cur != "" {
+		out = append(out, truncate(cur, width))
+	}
+	if len(out) > maxLines {
+		out = out[:maxLines]
+	}
+	return out
 }
 
 func progressBar(percent, width int) string {
@@ -198,21 +1191,6 @@ func progressBar(percent, width int) string {
 	}
 	filled := (percent * width) / 100
 	return strings.Repeat("█", filled) + strings.Repeat("░", width-filled)
-}
-
-func statusBadge(status string) string {
-	switch status {
-	case "working":
-		return "● working"
-	case "waiting":
-		return "○ waiting"
-	case "killed":
-		return "× killed"
-	case "stopped":
-		return "■ stopped"
-	default:
-		return truncate(status, 10)
-	}
 }
 
 func nonEmpty(s, fallback string) string {
@@ -235,6 +1213,13 @@ func truncate(s string, max int) string {
 
 func minInt(a, b int) int {
 	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxInt(a, b int) int {
+	if a > b {
 		return a
 	}
 	return b
