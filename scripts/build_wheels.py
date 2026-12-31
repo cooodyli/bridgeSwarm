@@ -15,6 +15,54 @@ from pathlib import Path
 
 PACKAGE_NAME = "bridgeswarm"
 REPO_URL = "https://github.com/cooodyli/bridgeSwarm"
+RAW_BASE_URL = "https://raw.githubusercontent.com/cooodyli/bridgeSwarm"
+
+
+def rewrite_readme_urls(readme_text: str, ref: str = "main") -> str:
+    """Convert relative image/doc links in README.md to absolute GitHub URLs for PyPI."""
+    raw_prefix = f"{RAW_BASE_URL}/{ref}"
+    blob_prefix = f"{REPO_URL}/blob/{ref}"
+
+    def is_relative(url: str) -> bool:
+        u = url.strip()
+        return bool(u) and not u.startswith(("http://", "https://", "mailto:", "data:", "#", "/"))
+
+    def to_raw(url: str) -> str:
+        clean = url.strip().lstrip("./")
+        # PyPI's image proxy renders PNG more reliably than complex SVG banners.
+        if clean == "docs/assets/banner.svg":
+            clean = "docs/assets/banner.png"
+        return f"{raw_prefix}/{clean}"
+
+    def to_blob(url: str) -> str:
+        clean = url.strip().lstrip("./")
+        return f"{blob_prefix}/{clean}"
+
+    # 1. HTML img src="..."
+    text = re.sub(
+        r'(<img\b[^>]*?\bsrc=")([^"]+)(")',
+        lambda m: f"{m.group(1)}{to_raw(m.group(2))}{m.group(3)}" if is_relative(m.group(2)) else m.group(0),
+        readme_text,
+    )
+    # 2. HTML anchor href="..."
+    text = re.sub(
+        r'(<a\b[^>]*?\bhref=")([^"]+)(")',
+        lambda m: f"{m.group(1)}{to_blob(m.group(2))}{m.group(3)}" if is_relative(m.group(2)) else m.group(0),
+        text,
+    )
+    # 3. Markdown images ![alt](url)
+    text = re.sub(
+        r'(!\[[^\]]*\]\()([^)\s]+)(\))',
+        lambda m: f"{m.group(1)}{to_raw(m.group(2))}{m.group(3)}" if is_relative(m.group(2)) else m.group(0),
+        text,
+    )
+    # 4. Markdown links [text](url) (not preceded by !)
+    text = re.sub(
+        r'((?<!!)\[[^\]]*\]\()([^)\s]+)(\))',
+        lambda m: f"{m.group(1)}{to_blob(m.group(2))}{m.group(3)}" if is_relative(m.group(2)) else m.group(0),
+        text,
+    )
+    return text
 
 PLATFORM_TARGETS = [
     ("bswarm-darwin-arm64", "macosx_11_0_arm64", False),
@@ -194,7 +242,12 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
 
     readme_path = Path(args.readme)
-    readme_text = readme_path.read_text(encoding="utf-8") if readme_path.is_file() else "bridgeSwarm CLI and Hive Board."
+    readme_ref = args.version.strip() if args.version.strip().startswith("v") else "main"
+    readme_text = (
+        rewrite_readme_urls(readme_path.read_text(encoding="utf-8"), ref=readme_ref)
+        if readme_path.is_file()
+        else "bridgeSwarm CLI and Hive Board."
+    )
 
     built: list[Path] = []
     for bin_name, plat_tag, is_windows in PLATFORM_TARGETS:
