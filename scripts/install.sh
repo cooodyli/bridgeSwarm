@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-BSWARM_REPO="${BSWARM_REPO:-Necho-dev/bridgeSwarm}"
+BSWARM_REPO="${BSWARM_REPO:-cooodyli/bridgeSwarm}"
 BSWARM_VERSION="${BSWARM_VERSION:-latest}"
 BSWARM_INSTALL_DIR="${BSWARM_INSTALL_DIR:-$HOME/.local/bin}"
 BSWARM_DOWNLOAD_BASE_URL="${BSWARM_DOWNLOAD_BASE_URL:-}"

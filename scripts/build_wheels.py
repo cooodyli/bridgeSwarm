@@ -14,7 +14,7 @@ import zipfile
 from pathlib import Path
 
 PACKAGE_NAME = "bridgeswarm"
-REPO_URL = "https://github.com/Necho-dev/bridgeSwarm"
+REPO_URL = "https://github.com/cooodyli/bridgeSwarm"
 
 PLATFORM_TARGETS = [
     ("bswarm-darwin-arm64", "macosx_11_0_arm64", False),

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )

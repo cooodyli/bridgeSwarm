@@ -3,14 +3,21 @@ package t3
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
-	"bridgeswarm/internal/driver"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
 	_ "modernc.org/sqlite"
 )
 
 func TestDriverSpawnAndWake(t *testing.T) {
+	t.Setenv(envWakeURL, "")
+	t.Setenv(envWakeToken, "")
 	d := NewDriver(NewSQLiteReader(filepath.Join(t.TempDir(), "missing.sqlite")))
 	defer d.Close()
 
@@ -155,5 +162,236 @@ func TestSQLiteReaderStatusAndActivity(t *testing.T) {
 
 	if _, ok := reader.GetThreadStatus(context.Background(), "non-existent"); ok {
 		t.Fatalf("expected false for unknown thread")
+	}
+}
+
+func TestDirectWakeSuccess(t *testing.T) {
+	var gotMethod, gotAuth, gotContentType string
+	var gotPayload directWakePayload
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotMethod = r.Method
+		gotAuth = r.Header.Get("Authorization")
+		gotContentType = r.Header.Get("Content-Type")
+		if err := json.NewDecoder(r.Body).Decode(&gotPayload); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+
+	t.Run("explicit WakeConfig", func(t *testing.T) {
+		d := NewDriverWithConfig(
+			NewSQLiteReader(filepath.Join(t.TempDir(), "missing.sqlite")),
+			WakeConfig{
+				URL:        srv.URL,
+				Token:      "secret-token-123",
+				Timeout:    2 * time.Second,
+				HTTPClient: srv.Client(),
+			},
+		)
+		defer d.Close()
+
+		res, err := d.Wake(context.Background(), driver.WakeRequest{
+			SwarmID:  "swarm-0hop",
+			Name:     "worker-a",
+			ThreadID: "thread-001",
+			Message:  "@worker-a please review #12",
+			Seq:      12,
+			Sender:   "author",
+		})
+		if err != nil {
+			t.Fatalf("Wake failed: %v", err)
+		}
+		if !res.Delivered {
+			t.Fatalf("expected Delivered=true, got false")
+		}
+		if res.Instruction != nil {
+			t.Fatalf("expected nil Instruction on 0-hop success, got %#v", res.Instruction)
+		}
+		if gotMethod != http.MethodPost {
+			t.Fatalf("method = %q, want POST", gotMethod)
+		}
+		if gotAuth != "Bearer secret-token-123" {
+			t.Fatalf("Authorization = %q, want Bearer secret-token-123", gotAuth)
+		}
+		if !strings.HasPrefix(gotContentType, "application/json") {
+			t.Fatalf("Content-Type = %q, want application/json", gotContentType)
+		}
+		if gotPayload.SwarmID != "swarm-0hop" ||
+			gotPayload.Name != "worker-a" ||
+			gotPayload.ThreadID != "thread-001" ||
+			gotPayload.Message != "@worker-a please review #12" ||
+			gotPayload.Seq != 12 ||
+			gotPayload.Sender != "author" {
+			t.Fatalf("unexpected wake payload: %+v", gotPayload)
+		}
+	})
+
+	t.Run("env vars via NewDriver", func(t *testing.T) {
+		t.Setenv(envWakeURL, srv.URL)
+		t.Setenv(envWakeToken, "env-token-456")
+
+		d := NewDriver(NewSQLiteReader(filepath.Join(t.TempDir(), "missing.sqlite")))
+		defer d.Close()
+
+		res, err := d.Wake(context.Background(), driver.WakeRequest{
+			SwarmID:  "swarm-env",
+			Name:     "worker-b",
+			ThreadID: "thread-002",
+			Seq:      19,
+			Sender:   "coordinator",
+		})
+		if err != nil {
+			t.Fatalf("Wake failed: %v", err)
+		}
+		if !res.Delivered || res.Instruction != nil {
+			t.Fatalf("expected 0-hop delivery via env vars, got %+v", res)
+		}
+		if gotAuth != "Bearer env-token-456" {
+			t.Fatalf("Authorization = %q, want Bearer env-token-456", gotAuth)
+		}
+		if !strings.Contains(gotPayload.Message, "seq #19") {
+			t.Fatalf("expected default wake message with seq #19, got %q", gotPayload.Message)
+		}
+	})
+}
+
+func TestDirectWakeNon2xxSilentFallback(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "internal error", http.StatusInternalServerError)
+	}))
+	defer srv.Close()
+
+	d := NewDriverWithConfig(
+		NewSQLiteReader(filepath.Join(t.TempDir(), "missing.sqlite")),
+		WakeConfig{
+			URL:        srv.URL,
+			Timeout:    2 * time.Second,
+			HTTPClient: srv.Client(),
+		},
+	)
+	defer d.Close()
+
+	res, err := d.Wake(context.Background(), driver.WakeRequest{
+		SwarmID:  "swarm-500",
+		Name:     "worker-a",
+		ThreadID: "thread-500",
+		Message:  "@worker-a retry",
+		Seq:      3,
+		Sender:   "coordinator",
+	})
+	if err != nil {
+		t.Fatalf("expected silent fallback without error, got %v", err)
+	}
+	if res.Delivered {
+		t.Fatalf("expected Delivered=false on 500 fallback")
+	}
+	if res.Instruction == nil || res.Instruction.Tool != "t3_thread_send" {
+		t.Fatalf("expected t3_thread_send fallback instruction, got %#v", res.Instruction)
+	}
+	if got := res.Instruction.Params["threadId"]; got != "thread-500" {
+		t.Fatalf("threadId = %v, want thread-500", got)
+	}
+	if got := res.Instruction.Params["message"]; got != "@worker-a retry" {
+		t.Fatalf("message = %v, want @worker-a retry", got)
+	}
+}
+
+func TestDirectWakeTimeoutAndUnreachableSilentFallback(t *testing.T) {
+	t.Run("timeout falls back silently", func(t *testing.T) {
+		unblock := make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			<-unblock
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer func() {
+			close(unblock)
+			srv.Close()
+		}()
+
+		d := NewDriverWithConfig(
+			NewSQLiteReader(filepath.Join(t.TempDir(), "missing.sqlite")),
+			WakeConfig{
+				URL:        srv.URL,
+				Timeout:    60 * time.Millisecond,
+				HTTPClient: srv.Client(),
+			},
+		)
+		defer d.Close()
+
+		res, err := d.Wake(context.Background(), driver.WakeRequest{
+			SwarmID:  "swarm-timeout",
+			Name:     "worker-slow",
+			ThreadID: "thread-slow",
+			Seq:      4,
+			Sender:   "coordinator",
+		})
+		if err != nil {
+			t.Fatalf("expected silent fallback on timeout, got err=%v", err)
+		}
+		if res.Delivered || res.Instruction == nil || res.Instruction.Tool != "t3_thread_send" {
+			t.Fatalf("expected t3_thread_send fallback instruction, got %+v", res)
+		}
+	})
+
+	t.Run("unreachable endpoint falls back silently", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}))
+		closedURL := srv.URL
+		srv.Close()
+
+		d := NewDriverWithConfig(
+			NewSQLiteReader(filepath.Join(t.TempDir(), "missing.sqlite")),
+			WakeConfig{
+				URL:     closedURL,
+				Timeout: 500 * time.Millisecond,
+			},
+		)
+		defer d.Close()
+
+		res, err := d.Wake(context.Background(), driver.WakeRequest{
+			SwarmID:  "swarm-down",
+			Name:     "worker-down",
+			ThreadID: "thread-down",
+			Seq:      5,
+			Sender:   "coordinator",
+		})
+		if err != nil {
+			t.Fatalf("expected silent fallback on unreachable endpoint, got err=%v", err)
+		}
+		if res.Delivered || res.Instruction == nil || res.Instruction.Tool != "t3_thread_send" {
+			t.Fatalf("expected t3_thread_send fallback instruction, got %+v", res)
+		}
+	})
+}
+
+func TestDirectWakeUnconfiguredPreservesInstruction(t *testing.T) {
+	d := NewDriverWithConfig(
+		NewSQLiteReader(filepath.Join(t.TempDir(), "missing.sqlite")),
+		WakeConfig{},
+	)
+	defer d.Close()
+
+	res, err := d.Wake(context.Background(), driver.WakeRequest{
+		SwarmID:  "swarm-plain",
+		Name:     "worker-plain",
+		ThreadID: "thread-plain",
+		Seq:      8,
+		Sender:   "coordinator",
+	})
+	if err != nil {
+		t.Fatalf("Wake failed: %v", err)
+	}
+	if res.Delivered {
+		t.Fatalf("expected Delivered=false when WakeURL is empty")
+	}
+	if res.Instruction == nil || res.Instruction.Tool != "t3_thread_send" {
+		t.Fatalf("expected t3_thread_send instruction, got %#v", res.Instruction)
+	}
+	if got := res.Instruction.Params["threadId"]; got != "thread-plain" {
+		t.Fatalf("threadId = %v, want thread-plain", got)
 	}
 }

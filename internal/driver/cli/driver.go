@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"bridgeswarm/internal/driver"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
 )
 
 const defaultResumeProbeTimeout = 200 * time.Millisecond

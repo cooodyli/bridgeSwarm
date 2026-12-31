@@ -7,9 +7,10 @@ import {
   resolveSwarmLookupIds,
 } from "./swarmBoard.logic.ts";
 import { useLocalSwarmList } from "./useSwarmLiveState.ts";
+import { cn } from "./utils.ts";
 
 export interface SwarmPanelProps {
-  /** Active Antigravity native conversation ID (optional, for AGY /swarm). */
+  /** Active Antigravity native conversation ID (optional, for Antigravity /swarm). */
   readonly nativeId?: string | null | undefined;
   /** Active T3 thread ID (optional, for bridgeSwarm /bswarm). */
   readonly threadId?: string | null | undefined;
@@ -65,6 +66,40 @@ function ExternalLinkIcon({ className }: { readonly className?: string }) {
   );
 }
 
+function ChevronDownIcon({ className }: { readonly className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}
+
+function CheckIcon({ className }: { readonly className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+      className={className}
+    >
+      <path d="M20 6 9 17l-5-5" />
+    </svg>
+  );
+}
+
 function detectDocumentTheme(): "dark" | "light" {
   if (typeof document === "undefined") return "light";
   const root = document.documentElement;
@@ -101,7 +136,9 @@ export function SwarmPanel({
   // Always follow the active conversation by default; user may manually inspect another swarm from the selector.
   const [manualOverrideId, setManualOverrideId] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const onOpenThreadRef = useRef(onOpenThread);
   onOpenThreadRef.current = onOpenThread;
 
@@ -111,10 +148,38 @@ export function SwarmPanel({
   );
   const candidateKey = candidateIds.join("\0");
 
-  // Reset manual override whenever the user switches to a different thread/conversation.
+  // Reset manual override & close menu whenever the user switches to a different thread/conversation.
   useEffect(() => {
     setManualOverrideId(null);
+    setMenuOpen(false);
   }, [candidateKey]);
+
+  // Close custom switcher popover on outside click or Escape.
+  useEffect(() => {
+    if (!menuOpen || typeof document === "undefined") return;
+
+    const handlePointerDown = (event: MouseEvent) => {
+      if (
+        menuContainerRef.current &&
+        event.target instanceof Node &&
+        !menuContainerRef.current.contains(event.target)
+      ) {
+        setMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [menuOpen]);
 
   // Listen for postMessage events from the embedded Hive Board (e.g. clicking a worker to open its T3 thread).
   useEffect(() => {
@@ -158,15 +223,22 @@ export function SwarmPanel({
 
   const displayHost = baseUrl.replace(/^https?:\/\//, "").replace(/\/+$/, "");
 
+  const isViewingCurrent = manualOverrideId === null;
+  const triggerLabel = isViewingCurrent
+    ? currentHasSwarm
+      ? matchedCurrentItem.title
+      : "No active Swarm (type /swarm or /bswarm)"
+    : (selectedItem?.title ?? manualOverrideId ?? "Select Swarm");
+
   if (!reachable) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
         <SwarmGlyph className="size-8 opacity-70" />
         <div className="space-y-1">
-          <p className="text-sm font-medium text-foreground">本地 Swarm 看板服务未响应</p>
+          <p className="text-sm font-medium text-foreground">Local Swarm Board unreachable</p>
           <p className="text-xs text-muted-foreground">
-            请确认本机常驻服务 <code className="font-mono">{displayHost}</code> 已启动（运行{" "}
-            <code className="font-mono">bswarm board</code>）。
+            Ensure the local board daemon on <code className="font-mono">{displayHost}</code> is running (run{" "}
+            <code className="font-mono">bswarm board</code>).
           </p>
         </div>
         <button
@@ -175,7 +247,7 @@ export function SwarmPanel({
           className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-3 py-1.5 text-xs font-medium text-foreground hover:bg-muted"
         >
           <RefreshCwIcon className="size-3.5" />
-          重试连接
+          Retry Connection
         </button>
       </div>
     );
@@ -183,29 +255,144 @@ export function SwarmPanel({
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-background">
-      <div className="flex shrink-0 items-center gap-2 border-b border-border/70 bg-card/60 px-3 py-1.5">
+      <div className="relative z-20 flex shrink-0 items-center gap-2 border-b border-border/70 bg-card/60 px-3 py-1.5">
         <SwarmGlyph className="size-4 shrink-0" active={selectedActive} />
-        <select
-          aria-label="选择 Swarm 会话"
-          value={manualOverrideId ?? "__current__"}
-          onChange={(e) =>
-            setManualOverrideId(e.target.value === "__current__" ? null : e.target.value)
-          }
-          className="min-w-0 flex-1 truncate rounded-md border border-border/70 bg-background px-2 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-        >
-          <option value="__current__">
-            {currentHasSwarm
-              ? `当前对话：${matchedCurrentItem.title}`
-              : "当前对话（尚无 Swarm · 输入 /swarm 或 /bswarm 启动）"}
-          </option>
-          {otherSwarms.map((item) => (
-            <option key={item.swarmId} value={item.swarmId}>
-              其他对话：{item.title}
-              {item.source === "bridgeswarm" ? " [bridgeSwarm]" : ""}
-              {item.activeWorkers > 0 ? ` · ${item.activeWorkers} 运行中` : ""}
-            </option>
-          ))}
-        </select>
+
+        {/* Custom Theme-Matched Swarm Session Switcher */}
+        <div ref={menuContainerRef} className="relative min-w-0 flex-1">
+          <button
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded={menuOpen}
+            aria-label="Select Swarm session"
+            onClick={() => setMenuOpen((prev) => !prev)}
+            className={cn(
+              "flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border px-2.5 py-1 text-left text-xs transition-colors",
+              menuOpen
+                ? "border-border bg-muted/70 text-foreground"
+                : "border-border/70 bg-background/90 text-foreground hover:border-border hover:bg-muted/40",
+            )}
+          >
+            <span className="flex min-w-0 flex-1 items-center gap-1.5">
+              {isViewingCurrent ? (
+                <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                  Current
+                </span>
+              ) : selectedItem?.source === "bridgeswarm" ? (
+                <span className="shrink-0 rounded bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                  bridgeSwarm
+                </span>
+              ) : null}
+              <span className="min-w-0 flex-1 truncate font-medium">{triggerLabel}</span>
+              {selectedActive ? (
+                <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  {selectedItem?.activeWorkers}
+                </span>
+              ) : null}
+            </span>
+            <ChevronDownIcon
+              className={cn(
+                "size-3.5 shrink-0 text-muted-foreground transition-transform duration-150",
+                menuOpen && "rotate-180",
+              )}
+            />
+          </button>
+
+          {menuOpen ? (
+            <div
+              role="listbox"
+              aria-label="Swarm sessions"
+              className="absolute left-0 right-0 top-[calc(100%+4px)] z-50 max-h-72 overflow-y-auto rounded-xl border border-border/80 bg-popover/98 p-1 text-popover-foreground shadow-lg backdrop-blur-md"
+            >
+              <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Current Thread
+              </div>
+              <button
+                type="button"
+                role="option"
+                aria-selected={isViewingCurrent}
+                onClick={() => {
+                  setManualOverrideId(null);
+                  setMenuOpen(false);
+                }}
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
+                  isViewingCurrent
+                    ? "bg-accent text-accent-foreground font-medium"
+                    : "hover:bg-muted/70 text-foreground",
+                )}
+              >
+                <CheckIcon
+                  className={cn(
+                    "size-3.5 shrink-0 text-primary",
+                    isViewingCurrent ? "opacity-100" : "opacity-0",
+                  )}
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {currentHasSwarm
+                    ? matchedCurrentItem.title
+                    : "No active Swarm · type /swarm or /bswarm"}
+                </span>
+                {matchedCurrentItem && matchedCurrentItem.activeWorkers > 0 ? (
+                  <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-emerald-600 dark:text-emerald-400">
+                    <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    {matchedCurrentItem.activeWorkers} active
+                  </span>
+                ) : null}
+              </button>
+
+              {otherSwarms.length > 0 ? (
+                <>
+                  <div className="my-1 border-t border-border/60" />
+                  <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Other Swarms ({otherSwarms.length})
+                  </div>
+                  {otherSwarms.map((item) => {
+                    const isSelected = manualOverrideId === item.swarmId;
+                    return (
+                      <button
+                        key={item.swarmId}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          setManualOverrideId(item.swarmId);
+                          setMenuOpen(false);
+                        }}
+                        className={cn(
+                          "flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs transition-colors",
+                          isSelected
+                            ? "bg-accent text-accent-foreground font-medium"
+                            : "hover:bg-muted/70 text-foreground",
+                        )}
+                      >
+                        <CheckIcon
+                          className={cn(
+                            "size-3.5 shrink-0 text-primary",
+                            isSelected ? "opacity-100" : "opacity-0",
+                          )}
+                        />
+                        <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                        {item.source === "bridgeswarm" ? (
+                          <span className="shrink-0 rounded bg-sky-500/12 px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400">
+                            bridgeSwarm
+                          </span>
+                        ) : null}
+                        {item.activeWorkers > 0 ? (
+                          <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] text-emerald-600 dark:text-emerald-400">
+                            <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                            {item.activeWorkers} active
+                          </span>
+                        ) : null}
+                      </button>
+                    );
+                  })}
+                </>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
 
         <button
           type="button"
@@ -213,7 +400,7 @@ export function SwarmPanel({
             void refresh();
             setReloadNonce((n) => n + 1);
           }}
-          title="刷新看板"
+          title="Refresh Board"
           className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <RefreshCwIcon className="size-3.5" />
@@ -222,7 +409,7 @@ export function SwarmPanel({
           href={iframeUrl}
           target="_blank"
           rel="noopener noreferrer"
-          title="在外部浏览器打开"
+          title="Open in Browser"
           className="inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           <ExternalLinkIcon className="size-3.5" />
@@ -234,7 +421,10 @@ export function SwarmPanel({
         key={`${iframeUrl}:${reloadNonce}`}
         src={iframeUrl}
         title="Swarm Board"
-        className="h-full w-full flex-1 border-0 bg-background"
+        className={cn(
+          "h-full w-full flex-1 border-0 bg-background",
+          menuOpen && "pointer-events-none",
+        )}
       />
     </div>
   );

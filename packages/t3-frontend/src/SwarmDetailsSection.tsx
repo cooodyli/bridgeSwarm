@@ -36,17 +36,17 @@ export function SwarmDetailsSection({ summary, onOpenSwarmPanel }: SwarmDetailsS
         type="button"
         onClick={onOpenSwarmPanel}
         className="group flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/70"
-        title={`打开 Swarm 看板：${summary.title}`}
+        title={`Open Swarm Board: ${summary.title}`}
       >
         <span className="flex min-w-0 items-center gap-2">
           <SwarmGlyph className="size-4 shrink-0" active={summary.workingCount > 0} />
-          <span className="truncate text-xs font-medium text-foreground">Swarm 进度</span>
+          <span className="truncate text-xs font-medium text-foreground">Swarm Progress</span>
         </span>
         <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-muted-foreground">
           {summary.workingCount > 0 ? (
             <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
               <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              {summary.workingCount} 运行中
+              {summary.workingCount} active
             </span>
           ) : null}
           <span className="tabular-nums">

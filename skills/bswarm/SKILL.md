@@ -38,9 +38,9 @@ bridgeSwarm exposes **5 flat MCP tools** (and identical CLI subcommands under
 
 | MCP Tool | CLI Equivalent | Purpose |
 |---|---|---|
-| `bswarm_manage` | `bswarm manage` | Lifecycle & roster: `init`, `title`, `add`, `bind`, `status`, `kill` (supports optional `owned_paths` globs) |
+| `bswarm_manage` | `bswarm manage` | Lifecycle & roster: `init`, `title`, `add`, `bind`, `status`, `kill` (supports optional `owned_paths`, `depends_on`, `pre_verify_cmd`, `context_files`) |
 | `bswarm_plan` | `bswarm plan` | Write/update `plan.json` (goal, worker tasks, outcome workstreams) for the Hive Board Overview |
-| `bswarm_post` | `bswarm post` | Post a message to the board; parses `@mentions`, detects `[done]`, auto-wakes `cli` workers (with session resume), runs non-blocking ownership/loop guardrails, and returns `wake_targets` + `wake_instructions` |
+| `bswarm_post` | `bswarm post` | Post a message to the board; parses `@mentions` / `[done]`, auto-unlocks queued `depends_on` members, runs optional `pre_verify_cmd` hooks, auto-wakes `cli` (session resume) or `t3` (0-hop HTTP when configured) workers, runs non-blocking ownership/loop guardrails, and returns `wake_targets` + `wake_instructions` |
 | `bswarm_read` | `bswarm read` | Read board messages (`since`, `limit`, `seqs`, plus optional `mentions_only`, `channel`, `brief_only` filters), or pass `status: true` for roster status; advances `last_read_seq` to true head |
 | `bswarm_wait` | `bswarm wait` | Park on the board (`timeout_seconds: 0`) or block/poll until a message arrives after `since` (`mentions_only: true` by default) |
 
@@ -164,6 +164,25 @@ When running inside **T3 Code** with cross-model delegation tools:
    - Workers on busy boards can pass `mentions_only: true`, `channel`, or
      `brief_only: true` to `bswarm_read` to keep their context lean while still
      advancing `last_read_seq` to the true board head.
+7. **Zero-hop speedups (optional, lightweight):**
+   - **Auto-unlock downstream workers (`depends_on`):** Pass `depends_on: ["a", "b"]`
+     on `bswarm_manage(action: "add")` (or `bswarm manage --depends-on a,b`) to
+     queue a dependent worker (`status: "queued"`). When all dependencies post
+     `[done]`, `bswarm_post` automatically unlocks and dispatches it
+     (`unlocked_members`) without an extra coordinator turn.
+   - **Deterministic pre-verify (`pre_verify_cmd`):** Set `pre_verify_cmd`
+     (e.g. `"go test -race ./..."`) on a verifier/downstream member via
+     `bswarm_manage(action: "add")` / `--pre-verify-cmd`. On wake or unlock,
+     bridgeSwarm runs it fail-open and prepends `[pre-verify]` (exit code,
+     output tail, `git diff --stat`) to the wake prompt.
+   - **Warm context snapshot (`context_files`):** Pass `context_files` on
+     `bswarm_manage(init/add)` / `--context-files` to inject a capped `4KB`
+     `[context-snapshot]` (shallow repo tree + key file excerpts) directly into
+     each worker's spawn prompt without bloating `board.jsonl`.
+   - **T3 0-hop direct wake:** When `BSWARM_T3_WAKE_URL` (and optional
+     `BSWARM_T3_WAKE_TOKEN`) is set, the `t3` driver `POST`s wakes directly to
+     the host endpoint (`Delivered: true`, nil `Instruction`); any error,
+     timeout, or non-`2xx` silently falls back to `t3_thread_send`.
 
 ### Standalone CLI mode (`driver: "cli"`)
 

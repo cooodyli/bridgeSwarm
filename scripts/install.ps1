@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Version = "latest",
-    [string]$Repo = "Necho-dev/bridgeSwarm",
+    [string]$Repo = "cooodyli/bridgeSwarm",
     [string]$InstallDir = "",
     [string]$FromDir = "",
     [string]$DownloadBaseUrl = "",

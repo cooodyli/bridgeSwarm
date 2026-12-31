@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"bridgeswarm/internal/driver"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
 )
 
 func TestDefaultResumeCommandBuilder(t *testing.T) {

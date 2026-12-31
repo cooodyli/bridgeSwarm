@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"bridgeswarm/internal/driver"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
 )
 
 // SessionRecord stores per-worker CLI session metadata in a lightweight JSON

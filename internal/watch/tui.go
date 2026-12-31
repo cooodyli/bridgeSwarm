@@ -14,8 +14,8 @@ import (
 	"strings"
 	"time"
 
-	"bridgeswarm/internal/board"
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/board"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 )

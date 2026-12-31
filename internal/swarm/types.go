@@ -53,9 +53,10 @@ type SwarmMeta struct {
 	Backend   string `json:"backend"`
 	SwarmID   string `json:"swarm_id"`
 	CreatedAt string `json:"created_at"`
-	Source    string `json:"source,omitempty"`
-	Driver    string `json:"driver,omitempty"`
-	Workdir   string `json:"workdir,omitempty"`
+	Source       string   `json:"source,omitempty"`
+	Driver       string   `json:"driver,omitempty"`
+	Workdir      string   `json:"workdir,omitempty"`
+	ContextFiles []string `json:"context_files,omitempty"`
 }
 
 // MemberRecord is a single member entry in members.json.
@@ -78,6 +79,10 @@ type MemberRecord struct {
 	Killed             bool     `json:"killed"`
 	Channels           []string `json:"channels,omitempty"`
 	OwnedPaths         []string `json:"owned_paths,omitempty"`
+	DependsOn          []string `json:"depends_on,omitempty"`
+	PendingBrief       string   `json:"pending_brief,omitempty"`
+	PreVerifyCmd       string   `json:"pre_verify_cmd,omitempty"`
+	ContextFiles       []string `json:"context_files,omitempty"`
 	SessionID          string   `json:"session_id,omitempty"`
 	Driver             string   `json:"driver,omitempty"`
 	Activity           string   `json:"activity,omitempty"`

@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 )
 
 // StallKind classifies the deterministic root cause of a stalled swarm.

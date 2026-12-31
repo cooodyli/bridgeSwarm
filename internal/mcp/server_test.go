@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"bridgeswarm/internal/driver"
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 )
 
 func TestMCPServerProtocolAndTools(t *testing.T) {
@@ -780,5 +780,175 @@ func TestAutonomousLoopEscalation(t *testing.T) {
 	}
 	if resAfter.LoopEscalated {
 		t.Fatalf("expected loop streak reset after coordinator intervention, got %+v", resAfter)
+	}
+}
+
+func TestDependsOnAutoUnlockPreVerifyAndContextSnapshot(t *testing.T) {
+	// Verify new schema fields on bswarm_manage.
+	defs := ToolDefinitions()
+	for _, d := range defs {
+		if d.Name == ToolManage {
+			props := d.InputSchema["properties"].(map[string]any)
+			for _, field := range []string{"depends_on", "pre_verify_cmd", "context_files"} {
+				if _, ok := props[field]; !ok {
+					t.Fatalf("expected %s in bswarm_manage schema", field)
+				}
+			}
+		}
+	}
+
+	root := t.TempDir()
+	workdir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workdir, "README.md"), []byte("# Context Doc\nKey architecture note\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workdir, "spec.txt"), []byte("API spec v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	t3Mock := &mockDriver{
+		name: "t3",
+		spawnFn: func(req driver.SpawnRequest) (driver.SpawnResult, error) {
+			return driver.SpawnResult{
+				WorkerID: req.Name,
+				Instruction: &driver.Instruction{
+					Tool:   "delegate_task",
+					Params: map[string]any{"name": req.Name, "prompt": req.Brief},
+				},
+			}, nil
+		},
+		wakeFn: func(req driver.WakeRequest) (driver.WakeResult, error) {
+			return driver.WakeResult{
+				Delivered: false,
+				Instruction: &driver.Instruction{
+					Tool:   "t3_thread_send",
+					Params: map[string]any{"threadId": req.ThreadID, "message": req.Message},
+				},
+			}, nil
+		},
+	}
+
+	h := NewHandler(root).RegisterDriver("t3", t3Mock)
+
+	// 1. Init with swarm-level context_files.
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID:      "dag-s1",
+		Action:       "init",
+		Title:        "DAG + PreVerify + Context",
+		Driver:       "t3",
+		Workdir:      workdir,
+		ContextFiles: []string{"README.md"},
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+
+	// 2. Add worker-a immediately (should prepend [context-snapshot] to SpawnRequest.Brief, NOT to board.jsonl).
+	addA, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID:      "dag-s1",
+		Action:       "add",
+		Name:         "worker-a",
+		Brief:        "Build module A",
+		ContextFiles: []string{"spec.txt"},
+	})
+	if err != nil {
+		t.Fatalf("add worker-a: %v", err)
+	}
+	if addA.Status != "added" || len(t3Mock.spawnReqs) != 1 {
+		t.Fatalf("expected worker-a added and spawned, got status=%q spawns=%d", addA.Status, len(t3Mock.spawnReqs))
+	}
+	spawnBriefA := t3Mock.spawnReqs[0].Brief
+	if !strings.Contains(spawnBriefA, "[context-snapshot]") || !strings.Contains(spawnBriefA, "Key architecture note") || !strings.Contains(spawnBriefA, "API spec v1") {
+		t.Fatalf("expected merged [context-snapshot] in worker-a SpawnRequest.Brief, got:\n%s", spawnBriefA)
+	}
+	// Verify board.jsonl was NOT bloated with [context-snapshot].
+	readA, err := h.HandleRead(ctx, ReadArgs{SwarmID: "dag-s1"})
+	if err != nil || len(readA.Messages) != 1 || strings.Contains(readA.Messages[0].Text, "[context-snapshot]") {
+		t.Fatalf("board.jsonl must not contain [context-snapshot], got: %+v", readA)
+	}
+
+	// 3. Add worker-b (no deps) and verifier (depends_on: [worker-a, worker-b], pre_verify_cmd).
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID:    "dag-s1",
+		Action:     "add",
+		Name:       "worker-b",
+		T3ThreadID: "th-b",
+		Brief:      "Build module B",
+	}); err != nil {
+		t.Fatalf("add worker-b: %v", err)
+	}
+	addVer, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID:      "dag-s1",
+		Action:       "add",
+		Name:         "verifier",
+		DependsOn:    []string{"worker-a", "worker-b"},
+		PreVerifyCmd: "echo preverify-ok",
+		Brief:        "Verify A and B together",
+	})
+	if err != nil {
+		t.Fatalf("add verifier: %v", err)
+	}
+	if addVer.Status != "queued" || addVer.BriefSeq != 0 || addVer.Instruction != nil {
+		t.Fatalf("expected verifier to be queued without posting brief or spawning, got: %+v", addVer)
+	}
+	// Confirm verifier is QUEUED in members.json and not woken yet.
+	st := swarm.NewStore(root, "dag-s1")
+	mf, _ := st.ReadMembers()
+	if mf.Members["verifier"].Phase != "QUEUED" || mf.Members["verifier"].WakeMode != "" {
+		t.Fatalf("expected verifier Phase=QUEUED WakeMode='', got: %+v", mf.Members["verifier"])
+	}
+
+	// 4. worker-a posts [done] -> verifier still waiting on worker-b (not unlocked yet).
+	postA, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "dag-s1", Agent: "worker-a", Text: "@coordinator [done] A ready",
+	})
+	if err != nil {
+		t.Fatalf("postA: %v", err)
+	}
+	if len(postA.UnlockedMembers) != 0 {
+		t.Fatalf("did not expect unlock while worker-b is pending, got %v", postA.UnlockedMembers)
+	}
+
+	// 5. worker-b posts [done] -> verifier auto-unlocks, runs pre_verify_cmd, posts pending brief, and spawns with [context-snapshot] + [pre-verify]!
+	postB, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "dag-s1", Agent: "worker-b", Text: "@coordinator [done] B ready",
+	})
+	if err != nil {
+		t.Fatalf("postB: %v", err)
+	}
+	if !reflect.DeepEqual(postB.UnlockedMembers, []string{"verifier"}) {
+		t.Fatalf("expected verifier unlocked, got %v", postB.UnlockedMembers)
+	}
+	if len(t3Mock.spawnReqs) != 2 || t3Mock.spawnReqs[1].Name != "verifier" {
+		t.Fatalf("expected verifier Spawn on unlock, got %+v", t3Mock.spawnReqs)
+	}
+	verBrief := t3Mock.spawnReqs[1].Brief
+	if !strings.Contains(verBrief, "[context-snapshot]") || !strings.Contains(verBrief, "[pre-verify]") || !strings.Contains(verBrief, "preverify-ok") {
+		t.Fatalf("expected [context-snapshot] and [pre-verify] in unlocked verifier SpawnRequest.Brief, got:\n%s", verBrief)
+	}
+	foundDelegate := false
+	for _, inst := range postB.WakeInstructions {
+		if inst.Tool == "delegate_task" && inst.Params["name"] == "verifier" {
+			foundDelegate = true
+		}
+	}
+	if !foundDelegate {
+		t.Fatalf("expected delegate_task instruction for unlocked verifier in WakeInstructions, got %+v", postB.WakeInstructions)
+	}
+
+	// 6. Bind verifier thread_id and verify pre_verify_cmd also runs on normal Wake.
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "dag-s1", Action: "bind", Name: "verifier", T3ThreadID: "th-ver",
+	}); err != nil {
+		t.Fatalf("bind verifier: %v", err)
+	}
+	if _, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "dag-s1", Agent: "coordinator", Text: "@verifier re-check after fix",
+	}); err != nil {
+		t.Fatalf("post wake verifier: %v", err)
+	}
+	lastWake := t3Mock.wakeReqs[len(t3Mock.wakeReqs)-1]
+	if lastWake.Name != "verifier" || !strings.Contains(lastWake.Message, "[pre-verify]") || !strings.Contains(lastWake.Message, "preverify-ok") {
+		t.Fatalf("expected [pre-verify] prepended on WakeRequest.Message, got: %+v", lastWake)
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 	"github.com/charmbracelet/lipgloss"
 )
 

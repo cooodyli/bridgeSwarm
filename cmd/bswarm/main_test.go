@@ -15,12 +15,12 @@ import (
 	"testing"
 	"time"
 
-	"bridgeswarm/internal/board"
-	"bridgeswarm/internal/driver"
-	clidriver "bridgeswarm/internal/driver/cli"
-	t3driver "bridgeswarm/internal/driver/t3"
-	"bridgeswarm/internal/mcp"
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/board"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
+	clidriver "github.com/cooodyli/bridgeSwarm/internal/driver/cli"
+	t3driver "github.com/cooodyli/bridgeSwarm/internal/driver/t3"
+	"github.com/cooodyli/bridgeSwarm/internal/mcp"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 	_ "modernc.org/sqlite"
 )
 
@@ -753,5 +753,90 @@ func TestBoardStallCallbackLogsAndWakesCLITarget(t *testing.T) {
 	mf, err := st.ReadMembers()
 	if err != nil || mf.Members["worker"].SessionID != "sess-nudge-2" {
 		t.Fatalf("expected updated SessionID=sess-nudge-2, got %+v, err=%v", mf.Members["worker"], err)
+	}
+}
+
+func TestCLIDependsOnAutoUnlockPreVerifyAndContextFiles(t *testing.T) {
+	home := t.TempDir()
+	workdir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(workdir, "README.md"), []byte("# CLI Context\nWarm snapshot content\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(workdir, "api.txt"), []byte("Endpoint: /api/v1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := context.Background()
+	execCLI := func(args ...string) string {
+		t.Helper()
+		var out, errBuf bytes.Buffer
+		if err := run(ctx, args, &out, &errBuf); err != nil {
+			t.Fatalf("run(%v) failed: %v\nstderr: %s", args, err, errBuf.String())
+		}
+		return out.String()
+	}
+
+	swarmID := "dag-cli-e2e"
+
+	// 1. Init with --context-files.
+	_ = execCLI("--home", home, "manage", "--action", "init", "--swarm", swarmID,
+		"--title", "DAG CLI E2E", "--driver", "t3", "--workdir", workdir,
+		"--context-files", "README.md")
+
+	// 2. Add worker-a with extra --context-files -> spawns immediately with merged [context-snapshot].
+	addAOut := execCLI("--home", home, "manage", "--action", "add", "--swarm", swarmID,
+		"--name", "worker-a", "--context-files", "api.txt", "--brief", "Implement API")
+	var addARes mcp.ManageResult
+	if err := json.Unmarshal([]byte(addAOut), &addARes); err != nil {
+		t.Fatalf("unmarshal addARes: %v\n%s", err, addAOut)
+	}
+	if addARes.Status != "added" || addARes.Instruction == nil || addARes.Instruction.Tool != "delegate_task" {
+		t.Fatalf("expected worker-a added with delegate_task, got %+v", addARes)
+	}
+	promptA, _ := addARes.Instruction.Params["prompt"].(string)
+	if !strings.Contains(promptA, "[context-snapshot]") || !strings.Contains(promptA, "Warm snapshot content") || !strings.Contains(promptA, "Endpoint: /api/v1") {
+		t.Fatalf("expected merged [context-snapshot] in worker-a delegate_task prompt, got:\n%s", promptA)
+	}
+
+	// Board must not contain [context-snapshot].
+	readOut := execCLI("--home", home, "read", "--swarm", swarmID)
+	if strings.Contains(readOut, "[context-snapshot]") {
+		t.Fatalf("board.jsonl must not be bloated with [context-snapshot]:\n%s", readOut)
+	}
+
+	// 3. Add verifier with --depends-on worker-a and --pre-verify-cmd -> queued!
+	addVerOut := execCLI("--home", home, "manage", "--action", "add", "--swarm", swarmID,
+		"--name", "verifier", "--depends-on", "worker-a",
+		"--pre-verify-cmd", "echo cli-preverify-green",
+		"--brief", "Verify worker-a output")
+	var addVerRes mcp.ManageResult
+	if err := json.Unmarshal([]byte(addVerOut), &addVerRes); err != nil {
+		t.Fatalf("unmarshal addVerRes: %v\n%s", err, addVerOut)
+	}
+	if addVerRes.Status != "queued" || addVerRes.Instruction != nil {
+		t.Fatalf("expected verifier queued without instruction, got %+v", addVerRes)
+	}
+
+	// 4. worker-a posts [done] -> verifier auto-unlocks with [pre-verify] + [context-snapshot] in delegate_task instruction!
+	doneOut := execCLI("--home", home, "post", "--swarm", swarmID, "--agent", "worker-a",
+		"--text", "@coordinator [done] API implemented")
+	var doneRes mcp.PostResult
+	if err := json.Unmarshal([]byte(doneOut), &doneRes); err != nil {
+		t.Fatalf("unmarshal doneRes: %v\n%s", err, doneOut)
+	}
+	if !reflect.DeepEqual(doneRes.UnlockedMembers, []string{"verifier"}) {
+		t.Fatalf("expected unlocked_members=[verifier], got %v", doneRes.UnlockedMembers)
+	}
+	foundVerDelegate := false
+	for _, inst := range doneRes.WakeInstructions {
+		if inst.Tool == "delegate_task" && inst.Params["name"] == "verifier" {
+			prompt, _ := inst.Params["prompt"].(string)
+			if strings.Contains(prompt, "[pre-verify]") && strings.Contains(prompt, "cli-preverify-green") && strings.Contains(prompt, "[context-snapshot]") {
+				foundVerDelegate = true
+			}
+		}
+	}
+	if !foundVerDelegate {
+		t.Fatalf("expected delegate_task for verifier with [pre-verify] and [context-snapshot], got %+v", doneRes.WakeInstructions)
 	}
 }

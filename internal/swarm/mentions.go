@@ -160,7 +160,7 @@ func ResolveWakeTargets(msg BoardMessage, members map[string]*MemberRecord) []Wa
 
 	var targets []WakeTarget
 	for name, rec := range members {
-		if rec == nil || rec.Killed || name == msg.Agent {
+		if rec == nil || rec.Killed || rec.Phase == "QUEUED" || name == msg.Agent {
 			continue
 		}
 		_, isMentioned := mentionedSet[name]

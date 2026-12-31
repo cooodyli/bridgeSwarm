@@ -9,7 +9,7 @@ import (
 	"os"
 	"strings"
 
-	"bridgeswarm/internal/driver"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
 )
 
 const (
@@ -109,6 +109,9 @@ func ToolDefinitions() []toolDef {
 					"workspace":      map[string]any{"type": "string", "description": "Workspace or worktree path."},
 					"workspace_mode": map[string]any{"type": "string", "description": "inherit | share | branch | worktree."},
 					"owned_paths":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional owned directory prefixes or globs for soft ownership feedback on [done] posts."},
+					"depends_on":     map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional member names that must post [done] before this member auto-unlocks and spawns."},
+					"pre_verify_cmd": map[string]any{"type": "string", "description": "Optional deterministic shell command run before waking/unlocking this member; output is prepended as [pre-verify]."},
+					"context_files":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Optional key repo files to include in a bounded [context-snapshot] prepended to SpawnRequest.Brief."},
 					"branch":         map[string]any{"type": "string", "description": "Optional git branch override for worktree drivers."},
 					"driver":         map[string]any{"type": "string", "description": "t3 | cli | manual."},
 					"workdir":        map[string]any{"type": "string", "description": "Repository working directory (for init or add)."},

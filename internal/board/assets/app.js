@@ -64,7 +64,9 @@
     tx: 0,
     ty: 0,
     autoFit: null,
+    autoCameraKey: null,
     userZoomed: false,
+    animRaf: 0,
     panning: false,
     panMoved: false,
     startX: 0,
@@ -597,8 +599,10 @@
     ovFlow.allLinks = false;
     ovFlow.selected = null;
     ovFlow.hovered = null;
+    ovFlowCancelAnim();
     ovFlow.userZoomed = false;
     ovFlow.autoFit = null;
+    ovFlow.autoCameraKey = null;
     ovFlow.scale = 1;
     ovFlow.tx = 0;
     ovFlow.ty = 0;
@@ -637,18 +641,77 @@
     });
   }
 
-  function ovFlowFit() {
-    ovFlow.userZoomed = false;
-    if (ovFlow.autoFit) {
-      ovFlow.scale = ovFlow.autoFit.scale;
-      ovFlow.tx = ovFlow.autoFit.tx;
-      ovFlow.ty = ovFlow.autoFit.ty;
-    } else {
-      ovFlow.scale = 1;
-      ovFlow.tx = 0;
-      ovFlow.ty = 0;
+  function ovFlowCancelAnim() {
+    if (ovFlow.animRaf) {
+      cancelAnimationFrame(ovFlow.animRaf);
+      ovFlow.animRaf = 0;
     }
-    ovFlowApplyViewport();
+  }
+
+  function ovFlowAnimateTo(targetScale, targetTx, targetTy, durMs = 340) {
+    ovFlowCancelAnim();
+    const s0 = ovFlow.scale || 1;
+    const tx0 = ovFlow.tx || 0;
+    const ty0 = ovFlow.ty || 0;
+    const s1 = Math.max(0.45, Math.min(2.4, targetScale));
+    if (durMs <= 0 || (Math.abs(s1 - s0) < 0.001 && Math.abs(targetTx - tx0) < 0.5 && Math.abs(targetTy - ty0) < 0.5)) {
+      ovFlow.scale = s1;
+      ovFlow.tx = targetTx;
+      ovFlow.ty = targetTy;
+      ovFlowApplyViewport();
+      return;
+    }
+    const t0 = performance.now();
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / durMs);
+      const ease = 1 - Math.pow(1 - p, 3);
+      ovFlow.scale = s0 + (s1 - s0) * ease;
+      ovFlow.tx = tx0 + (targetTx - tx0) * ease;
+      ovFlow.ty = ty0 + (targetTy - ty0) * ease;
+      ovFlowApplyViewport();
+      if (p < 1) {
+        ovFlow.animRaf = requestAnimationFrame(step);
+      } else {
+        ovFlow.animRaf = 0;
+      }
+    };
+    ovFlow.animRaf = requestAnimationFrame(step);
+  }
+
+  function ovFlowFocusNode(name, durMs = 380) {
+    const wrap = $('ov-flow-wrap');
+    const stage = $('ov-flow-canvas')?.querySelector('.ovf-stage');
+    if (!wrap || !stage || !name) return;
+    const card = stage.querySelector(`.ovf-card[data-member="${CSS.escape(name)}"]`);
+    if (!card) return;
+    const wx = Number(card.dataset.x) || 0;
+    const wy = Number(card.dataset.y) || 0;
+    // Frame slightly toward the coordinator so the connecting arc stays in view.
+    const coordCard = stage.querySelector('.ovf-card.is-coord');
+    const cx = coordCard && coordCard !== card ? (wx * 0.72 + (Number(coordCard.dataset.x) || wx) * 0.28) : wx;
+    const cy = coordCard && coordCard !== card ? (wy * 0.72 + (Number(coordCard.dataset.y) || wy) * 0.28) : wy;
+    const baseScale = ovFlow.autoFit?.scale || 1;
+    const nextScale = Math.min(1.42, Math.max(1.18, baseScale * 1.32));
+    const wrapW = Math.max(320, wrap.clientWidth || 720);
+    const wrapH = Math.max(300, wrap.clientHeight || 440);
+    const nextTx = wrapW / 2 - cx * nextScale;
+    const nextTy = wrapH / 2 - cy * nextScale;
+    ovFlow.userZoomed = true;
+    ovFlowAnimateTo(nextScale, nextTx, nextTy, durMs);
+  }
+
+  function ovFlowFit(animate = false) {
+    ovFlow.userZoomed = false;
+    const target = ovFlow.autoFit || { scale: 1, tx: 0, ty: 0 };
+    if (animate) {
+      ovFlowAnimateTo(target.scale, target.tx, target.ty, 360);
+    } else {
+      ovFlowCancelAnim();
+      ovFlow.scale = target.scale;
+      ovFlow.tx = target.tx;
+      ovFlow.ty = target.ty;
+      ovFlowApplyViewport();
+    }
   }
 
   function ovFlowZoomBy(factor) {
@@ -660,10 +723,9 @@
     const cx = wrap.clientWidth / 2;
     const cy = wrap.clientHeight / 2;
     ovFlow.userZoomed = true;
-    ovFlow.tx = cx - ((cx - ovFlow.tx) * next) / prev;
-    ovFlow.ty = cy - ((cy - ovFlow.ty) * next) / prev;
-    ovFlow.scale = next;
-    ovFlowApplyViewport();
+    const nextTx = cx - ((cx - ovFlow.tx) * next) / prev;
+    const nextTy = cy - ((cy - ovFlow.ty) * next) / prev;
+    ovFlowAnimateTo(next, nextTx, nextTy, 220);
   }
 
   function ovFlowPauseReplay() {
@@ -959,7 +1021,12 @@
     const fitTx = Math.round((availW - stageW * fitScale) / 2);
     const fitTy = Math.round((H - stageH * fitScale) / 2);
     ovFlow.autoFit = { scale: fitScale, tx: fitTx, ty: fitTy };
-    if (!ovFlow.userZoomed) ovFlowFit();
+    const isInitialStage = !canvas.querySelector('.ovf-stage');
+    if (isInitialStage && !ovFlow.userZoomed) {
+      ovFlow.scale = fitScale;
+      ovFlow.tx = fitTx;
+      ovFlow.ty = fitTy;
+    }
 
     // Build SVG links + soft comet packets
     let defsSvg = '';
@@ -1154,6 +1221,51 @@
       canvas.querySelectorAll('.dot-anim').forEach((a) => a.beginElement?.());
       ovFlowApplyViewport();
       ovFlowApplyFocus();
+    }
+
+    // Live auto-follow camera: when a large swarm has an active subset of working
+    // nodes, smoothly zoom & pan to frame them; zoom back out to panoramic fit when done.
+    if (!ovFlow.userZoomed && !ovFlow.selected && !ovFlow.panning && !ovFlow.dragNode) {
+      const workingWorkers = !replaying
+        ? workers.filter((m) => !m.killed && m.status === 'working')
+        : [];
+      const shouldFocusActive = !replaying && list.length >= 6 &&
+        workingWorkers.length >= 1 &&
+        workingWorkers.length <= Math.max(2, Math.floor(workers.length * 0.55));
+      if (shouldFocusActive) {
+        const focusGroup = [coord, ...workingWorkers];
+        let bMinX = Infinity, bMaxX = -Infinity, bMinY = Infinity, bMaxY = -Infinity;
+        for (const m of focusGroup) {
+          const p = nodeCenter.get(m.name);
+          if (!p) continue;
+          const w = m === coord ? coordW : workerW;
+          const h = m === coord ? coordH : workerH;
+          bMinX = Math.min(bMinX, p.x - w / 2);
+          bMaxX = Math.max(bMaxX, p.x + w / 2);
+          bMinY = Math.min(bMinY, p.y - h / 2 - 24);
+          bMaxY = Math.max(bMaxY, p.y + h / 2);
+        }
+        const padX = 56;
+        const padY = 48;
+        const boxW = Math.max(260, (bMaxX - bMinX) + padX * 2);
+        const boxH = Math.max(180, (bMaxY - bMinY) + padY * 2);
+        const targetScale = Math.min(1.26, Math.max(fitScale * 1.15, Math.min((availW - 24) / boxW, (H - 24) / boxH)));
+        const midX = (bMinX + bMaxX) / 2;
+        const midY = (bMinY + bMaxY) / 2;
+        const targetTx = Math.round(availW / 2 - midX * targetScale);
+        const targetTy = Math.round(H / 2 - midY * targetScale);
+        const camKey = `live:${focusGroup.map((m) => m.name).sort().join(',')}@${availW}x${H}`;
+        if (ovFlow.autoCameraKey !== camKey) {
+          ovFlow.autoCameraKey = camKey;
+          ovFlowAnimateTo(targetScale, targetTx, targetTy, isInitialStage ? 0 : 540);
+        }
+      } else {
+        const camKey = `fit@${availW}x${H}`;
+        if (ovFlow.autoCameraKey !== camKey) {
+          ovFlow.autoCameraKey = camKey;
+          ovFlowAnimateTo(fitScale, fitTx, fitTy, isInitialStage ? 0 : 540);
+        }
+      }
     }
 
     // 2-line structured animated message ticker
@@ -1939,9 +2051,11 @@
   $('ov-flow-zoom-in')?.addEventListener('click', () => ovFlowZoomBy(1.18));
   $('ov-flow-zoom-out')?.addEventListener('click', () => ovFlowZoomBy(1 / 1.18));
   $('ov-flow-fit')?.addEventListener('click', () => {
+    ovFlow.selected = null;
+    ovFlow.autoCameraKey = 'manual-fit';
     ovFlow.nodeOffsets.clear();
-    ovFlowFit();
     renderOverviewFlow();
+    ovFlowFit(true);
   });
 
   const ovCanvas = $('ov-flow-canvas');
@@ -1964,6 +2078,7 @@
       const card = e.target.closest('.ovf-card[data-member]');
       if (!card || e.button !== 0) return;
       e.stopPropagation();
+      ovFlowCancelAnim();
       const name = card.dataset.member;
       const cur = ovFlow.nodeOffsets.get(name) || { dx: 0, dy: 0 };
       ovFlow.dragNode = name;
@@ -1978,11 +2093,15 @@
       const card = e.target.closest('.ovf-card[data-member]');
       if (card) {
         const name = card.dataset.member;
-        ovFlow.selected = ovFlow.selected === name ? null : name;
+        const nextSel = ovFlow.selected === name ? null : name;
+        ovFlow.selected = nextSel;
         renderOverviewFlow();
+        if (nextSel) ovFlowFocusNode(nextSel, 380);
+        else ovFlowFit(true);
       } else if (ovFlow.selected) {
         ovFlow.selected = null;
         renderOverviewFlow();
+        ovFlowFit(true);
       }
     });
   }
@@ -1993,6 +2112,7 @@
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
       if (!dy) return;
       e.preventDefault();
+      ovFlowCancelAnim();
       const prev = ovFlow.scale;
       const sens = e.ctrlKey ? 0.0085 : 0.0018;
       const factor = Math.exp(-Math.max(-240, Math.min(240, dy)) * sens);
@@ -2010,6 +2130,7 @@
 
     ovWrap.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 || e.target.closest('button, .ovf-card')) return;
+      ovFlowCancelAnim();
       ovFlow.panning = true;
       ovFlow.panMoved = false;
       ovFlow.startX = e.clientX;

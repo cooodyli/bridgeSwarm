@@ -9,8 +9,8 @@ import (
 	"sync"
 	"time"
 
-	"bridgeswarm/internal/driver"
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 )
 
 // Tool names exposed over MCP and reused by CLI subcommands.
@@ -37,6 +37,9 @@ type ManageArgs struct {
 	Workspace     string   `json:"workspace,omitempty"`
 	WorkspaceMode string   `json:"workspace_mode,omitempty"`
 	OwnedPaths    []string `json:"owned_paths,omitempty"`
+	DependsOn     []string `json:"depends_on,omitempty"`
+	PreVerifyCmd  string   `json:"pre_verify_cmd,omitempty"`
+	ContextFiles  []string `json:"context_files,omitempty"`
 	Branch        string   `json:"branch,omitempty"`
 	Driver        string   `json:"driver,omitempty"`
 	Workdir       string   `json:"workdir,omitempty"`
@@ -56,6 +59,8 @@ type MemberStatusView struct {
 	Workspace     string   `json:"workspace,omitempty"`
 	WorkspaceMode string   `json:"workspace_mode,omitempty"`
 	OwnedPaths    []string `json:"owned_paths,omitempty"`
+	DependsOn     []string `json:"depends_on,omitempty"`
+	PreVerifyCmd  string   `json:"pre_verify_cmd,omitempty"`
 	Driver        string   `json:"driver,omitempty"`
 	PID           int      `json:"pid,omitempty"`
 	LastReadSeq   int      `json:"last_read_seq"`
@@ -123,6 +128,7 @@ type PostResult struct {
 	OutOfScopeFiles  []string              `json:"out_of_scope_files,omitempty"`
 	LoopEscalated    bool                  `json:"loop_escalated,omitempty"`
 	LoopReason       string                `json:"loop_reason,omitempty"`
+	UnlockedMembers  []string              `json:"unlocked_members,omitempty"`
 	WakeTargets      []swarm.WakeTarget    `json:"wake_targets,omitempty"`
 	WakeInstructions []*driver.Instruction `json:"wake_instructions,omitempty"`
 }
@@ -269,6 +275,27 @@ func cleanOwnedPaths(paths []string) []string {
 	return out
 }
 
+func allDependenciesDone(deps []string, msgs []swarm.BoardMessage) bool {
+	if len(deps) == 0 {
+		return true
+	}
+	doneAgents := make(map[string]struct{})
+	for _, m := range msgs {
+		if m.Control != nil {
+			continue
+		}
+		if swarm.IsDoneMessage(m.Text) {
+			doneAgents[strings.ToLower(strings.TrimSpace(m.Agent))] = struct{}{}
+		}
+	}
+	for _, d := range deps {
+		if _, ok := doneAgents[strings.ToLower(strings.TrimSpace(d))]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
 func memberViews(mf swarm.MembersFile) []MemberStatusView {
 	names := make([]string, 0, len(mf.Members))
 	for name := range mf.Members {
@@ -292,6 +319,8 @@ func memberViews(mf swarm.MembersFile) []MemberStatusView {
 			Workspace:     rec.Workspace,
 			WorkspaceMode: rec.WorkspaceMode,
 			OwnedPaths:    rec.OwnedPaths,
+			DependsOn:     rec.DependsOn,
+			PreVerifyCmd:  rec.PreVerifyCmd,
 			Driver:        rec.Driver,
 			PID:           rec.PID,
 			LastReadSeq:   rec.LastReadSeq,
@@ -378,12 +407,13 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 	switch action {
 	case "init":
 		meta := swarm.SwarmMeta{
-			Version: 1,
-			Backend: "local",
-			SwarmID: args.SwarmID,
-			Source:  swarm.SourceBridgeSwarm,
-			Driver:  args.Driver,
-			Workdir: args.Workdir,
+			Version:      1,
+			Backend:      "local",
+			SwarmID:      args.SwarmID,
+			Source:       swarm.SourceBridgeSwarm,
+			Driver:       args.Driver,
+			Workdir:      args.Workdir,
+			ContextFiles: cleanOwnedPaths(args.ContextFiles),
 		}
 		coord := &swarm.MemberRecord{
 			ConversationID: args.SwarmID,
@@ -457,6 +487,19 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 		if wsMode == "" {
 			wsMode = "inherit"
 		}
+		dependsOn := cleanOwnedPaths(args.DependsOn)
+		ctxFiles := cleanOwnedPaths(args.ContextFiles)
+		preVerifyCmd := strings.TrimSpace(args.PreVerifyCmd)
+		briefText := strings.TrimSpace(args.Brief)
+
+		queued := false
+		if len(dependsOn) > 0 {
+			allMsgs, _, _ := st.ReadMessages(0, 0, nil)
+			if !allDependenciesDone(dependsOn, allMsgs) {
+				queued = true
+			}
+		}
+
 		rec := &swarm.MemberRecord{
 			ConversationID: threadID,
 			T3ThreadID:     threadID,
@@ -465,13 +508,32 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 			Workspace:      args.Workspace,
 			WorkspaceMode:  wsMode,
 			OwnedPaths:     cleanOwnedPaths(args.OwnedPaths),
+			DependsOn:      dependsOn,
+			PreVerifyCmd:   preVerifyCmd,
+			ContextFiles:   ctxFiles,
 			Driver:         effDriver,
 			PID:            args.PID,
 			WakeMode:       swarm.WakeWorking,
 			AddedBy:        addedBy,
 		}
+		if queued {
+			rec.Phase = "QUEUED"
+			rec.WakeMode = ""
+			rec.PendingBrief = briefText
+		}
 		if err := st.UpsertMember(args.Name, rec); err != nil {
 			return nil, err
+		}
+
+		if queued {
+			return &ManageResult{
+				Status:   "queued",
+				Action:   action,
+				SwarmID:  args.SwarmID,
+				Dir:      st.Dir(),
+				Member:   args.Name,
+				ThreadID: threadID,
+			}, nil
 		}
 
 		res := &ManageResult{
@@ -483,7 +545,6 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 			ThreadID: threadID,
 		}
 
-		briefText := strings.TrimSpace(args.Brief)
 		if briefText != "" {
 			if !swarm.MentionsMember(briefText, args.Name) {
 				briefText = fmt.Sprintf("@%s %s", args.Name, briefText)
@@ -514,12 +575,22 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 				if repoDir == "" {
 					repoDir = meta.Workdir
 				}
+				spawnBrief := briefText
+				if mergedCtx := swarm.MergeContextFiles(meta.ContextFiles, ctxFiles); len(mergedCtx) > 0 {
+					if snap := swarm.BuildContextSnapshot(repoDir, mergedCtx, 0); snap != "" {
+						if spawnBrief != "" {
+							spawnBrief = snap + "\n\n" + spawnBrief
+						} else {
+							spawnBrief = snap
+						}
+					}
+				}
 				spawnRes, err := drv.Spawn(ctx, driver.SpawnRequest{
 					SwarmID:   args.SwarmID,
 					Name:      args.Name,
 					Model:     args.Model,
 					Provider:  args.Provider,
-					Brief:     briefText,
+					Brief:     spawnBrief,
 					Workspace: wsMode,
 					RepoDir:   repoDir,
 					Branch:    args.Branch,
@@ -594,6 +665,15 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 			}
 			if len(args.OwnedPaths) > 0 {
 				rec.OwnedPaths = cleanOwnedPaths(args.OwnedPaths)
+			}
+			if len(args.DependsOn) > 0 {
+				rec.DependsOn = cleanOwnedPaths(args.DependsOn)
+			}
+			if strings.TrimSpace(args.PreVerifyCmd) != "" {
+				rec.PreVerifyCmd = strings.TrimSpace(args.PreVerifyCmd)
+			}
+			if len(args.ContextFiles) > 0 {
+				rec.ContextFiles = cleanOwnedPaths(args.ContextFiles)
 			}
 			updated = *rec
 			return nil
@@ -753,6 +833,7 @@ func (h *Handler) HandlePost(ctx context.Context, args PostArgs) (*PostResult, e
 		outOfScopeFiles  []string
 		ownershipNote    string
 		loopDet          swarm.LoopDetection
+		unlockedMembers  []string
 	)
 	if err == nil {
 		// Soft Ownership Feedback: non-blocking check on [done] posts when owned_paths is configured.
@@ -773,8 +854,9 @@ func (h *Handler) HandlePost(ctx context.Context, args PostArgs) (*PostResult, e
 
 		wakeTargets = swarm.ResolveWakeTargets(msg, mf.Members)
 
-		// Autonomous Loop Escalation: detect genuine A <-> B ping-pong loops and auto-nudge coordinator.
-		if allMsgs, _, readErr := st.ReadMessages(0, 0, nil); readErr == nil {
+		// Read full board history once for loop escalation and depends_on auto-unlock.
+		allMsgs, _, readErr := st.ReadMessages(0, 0, nil)
+		if readErr == nil {
 			loopDet = swarm.DetectPingPongLoop(allMsgs, msg, swarm.DefaultLoopThreshold)
 		}
 		if loopDet.Detected {
@@ -814,6 +896,15 @@ func (h *Handler) HandlePost(ctx context.Context, args PostArgs) (*PostResult, e
 			}
 
 			wakeMsg := msg.Text
+			if targetRec != nil && strings.TrimSpace(targetRec.PreVerifyCmd) != "" {
+				wd := targetRec.Workspace
+				if wd == "" {
+					wd = meta.Workdir
+				}
+				if pvNote := swarm.FormatPreVerifyNote(swarm.RunPreVerify(ctx, wd, targetRec.PreVerifyCmd, 0)); pvNote != "" {
+					wakeMsg = pvNote + "\n\n" + wakeMsg
+				}
+			}
 			if ownershipNote != "" {
 				wakeMsg += "\n" + ownershipNote
 			}
@@ -842,6 +933,140 @@ func (h *Handler) HandlePost(ctx context.Context, args PostArgs) (*PostResult, e
 				}
 			}
 		}
+
+		// Lightweight depends_on Auto-Unlock on [done] posts.
+		if isDone && readErr == nil {
+			memberNames := make([]string, 0, len(mf.Members))
+			for name := range mf.Members {
+				memberNames = append(memberNames, name)
+			}
+			sort.Strings(memberNames)
+
+			for _, name := range memberNames {
+				rec := mf.Members[name]
+				if rec == nil || rec.Killed || rec.Phase != "QUEUED" || len(rec.DependsOn) == 0 {
+					continue
+				}
+				if !allDependenciesDone(rec.DependsOn, allMsgs) {
+					continue
+				}
+
+				pendingBrief := strings.TrimSpace(rec.PendingBrief)
+				_ = st.UpdateMember(name, func(m *swarm.MemberRecord) error {
+					m.Phase = "RUNNING"
+					m.WakeMode = swarm.WakeWorking
+					m.PendingBrief = ""
+					return nil
+				})
+				unlockedMembers = append(unlockedMembers, name)
+
+				briefSeq := msg.Seq
+				if pendingBrief != "" {
+					if !swarm.MentionsMember(pendingBrief, name) {
+						pendingBrief = fmt.Sprintf("@%s %s", name, pendingBrief)
+					}
+					addedBy := rec.AddedBy
+					if addedBy == "" {
+						addedBy = swarm.RoleCoordinator
+					}
+					if bm, bErr := st.AppendMessage(swarm.BoardMessage{
+						Agent: addedBy,
+						Text:  pendingBrief,
+						Kind:  "brief",
+					}); bErr == nil {
+						briefSeq = bm.Seq
+					}
+				}
+
+				wd := rec.Workspace
+				if wd == "" {
+					wd = meta.Workdir
+				}
+				var pvNote string
+				if strings.TrimSpace(rec.PreVerifyCmd) != "" {
+					pvNote = swarm.FormatPreVerifyNote(swarm.RunPreVerify(ctx, wd, rec.PreVerifyCmd, 0))
+				}
+
+				effDriver := effectiveDriverName(rec.Driver, meta.Driver)
+				drv := h.Driver(effDriver)
+				if drv == nil {
+					continue
+				}
+
+				promptText := pendingBrief
+				if promptText == "" {
+					promptText = fmt.Sprintf("@%s dependencies complete (%s); proceed", name, strings.Join(rec.DependsOn, ", "))
+				}
+				if pvNote != "" {
+					promptText = pvNote + "\n\n" + promptText
+				}
+
+				if rec.EffectiveThreadID() != "" || rec.PID > 0 {
+					wakeRes, wakeErr := drv.Wake(ctx, driver.WakeRequest{
+						SwarmID:   args.SwarmID,
+						Name:      name,
+						ThreadID:  rec.EffectiveThreadID(),
+						SessionID: rec.SessionID,
+						Message:   promptText,
+						Seq:       briefSeq,
+						Sender:    msg.Agent,
+					})
+					if wakeErr == nil {
+						if wakeRes.SessionID != "" && wakeRes.SessionID != rec.SessionID {
+							_ = st.UpdateMember(name, func(m *swarm.MemberRecord) error {
+								m.SessionID = wakeRes.SessionID
+								return nil
+							})
+						}
+						if wakeRes.Instruction != nil {
+							wakeInstructions = append(wakeInstructions, wakeRes.Instruction)
+						}
+					}
+				} else {
+					spawnBrief := promptText
+					if mergedCtx := swarm.MergeContextFiles(meta.ContextFiles, rec.ContextFiles); len(mergedCtx) > 0 {
+						if snap := swarm.BuildContextSnapshot(wd, mergedCtx, 0); snap != "" {
+							spawnBrief = snap + "\n\n" + spawnBrief
+						}
+					}
+					wsMode := rec.WorkspaceMode
+					if wsMode == "" {
+						wsMode = "inherit"
+					}
+					spawnRes, spawnErr := drv.Spawn(ctx, driver.SpawnRequest{
+						SwarmID:   args.SwarmID,
+						Name:      name,
+						Model:     rec.Model,
+						Brief:     spawnBrief,
+						Workspace: wsMode,
+						RepoDir:   wd,
+					})
+					if spawnErr == nil {
+						if spawnRes.PID > 0 || spawnRes.WorktreePath != "" || spawnRes.ThreadID != "" || spawnRes.SessionID != "" {
+							_ = st.UpdateMember(name, func(m *swarm.MemberRecord) error {
+								if spawnRes.PID > 0 {
+									m.PID = spawnRes.PID
+								}
+								if spawnRes.WorktreePath != "" {
+									m.Workspace = spawnRes.WorktreePath
+								}
+								if spawnRes.ThreadID != "" {
+									m.T3ThreadID = spawnRes.ThreadID
+									m.ConversationID = spawnRes.ThreadID
+								}
+								if spawnRes.SessionID != "" {
+									m.SessionID = spawnRes.SessionID
+								}
+								return nil
+							})
+						}
+						if spawnRes.Instruction != nil {
+							wakeInstructions = append(wakeInstructions, spawnRes.Instruction)
+						}
+					}
+				}
+			}
+		}
 	}
 
 	return &PostResult{
@@ -855,6 +1080,7 @@ func (h *Handler) HandlePost(ctx context.Context, args PostArgs) (*PostResult, e
 		OutOfScopeFiles:  outOfScopeFiles,
 		LoopEscalated:    loopDet.Detected,
 		LoopReason:       loopDet.Reason,
+		UnlockedMembers:  unlockedMembers,
 		WakeTargets:      wakeTargets,
 		WakeInstructions: wakeInstructions,
 	}, nil

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 )
 
 const (

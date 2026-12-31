@@ -111,7 +111,7 @@ export function SwarmLiveStrip({ summary, onOpenPanel }: SwarmLiveStripProps) {
         <button
           type="button"
           onClick={onOpenPanel}
-          title="打开当前对话的 Swarm 看板（输入 /swarm 或 /bswarm 启动）"
+          title="Open Swarm Board for this thread (type /swarm or $bswarm to start)"
           className="group inline-flex items-center gap-1.5 rounded-full border border-border/75 bg-card/85 px-2.5 py-1 text-[11.5px] font-medium text-muted-foreground shadow-2xs backdrop-blur-sm transition-all hover:border-primary/40 hover:bg-card hover:text-foreground"
         >
           <span className="relative flex size-4 items-center justify-center">
@@ -140,7 +140,7 @@ export function SwarmLiveStrip({ summary, onOpenPanel }: SwarmLiveStripProps) {
         type="button"
         onClick={onOpenPanel}
         className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border/70 bg-muted/60 px-2.5 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
-        title={`${summary.title} · 已完成 ${summary.doneCount}/${summary.totalWorkers}`}
+        title={`${summary.title} · ${summary.doneCount}/${summary.totalWorkers} done`}
       >
         <SwarmGlyph className="size-5" active={summary.workingCount > 0} />
         <MiniProgressRing done={summary.doneCount} total={summary.totalWorkers} />
@@ -213,7 +213,7 @@ export function SwarmLiveStrip({ summary, onOpenPanel }: SwarmLiveStripProps) {
         onClick={onOpenPanel}
         className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
       >
-        <span>看板</span>
+        <span>Board</span>
         <ChevronRightIcon className="size-3" />
       </button>
     </div>

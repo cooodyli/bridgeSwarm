@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 )
 
 func makeStallTestSnap(now time.Time, idleAgo time.Duration, members map[string]*swarm.MemberRecord, msgs []swarm.BoardMessage) *swarm.SwarmSnapshot {

@@ -8,7 +8,7 @@ import (
 	"runtime"
 	"testing"
 
-	"bridgeswarm/internal/driver"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
 )
 
 func TestDefaultCommandBuilder(t *testing.T) {

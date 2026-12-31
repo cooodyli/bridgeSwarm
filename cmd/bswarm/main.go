@@ -15,14 +15,14 @@ import (
 	"syscall"
 	"time"
 
-	"bridgeswarm/internal/board"
-	"bridgeswarm/internal/driver"
-	clidriver "bridgeswarm/internal/driver/cli"
-	t3driver "bridgeswarm/internal/driver/t3"
-	"bridgeswarm/internal/install"
-	"bridgeswarm/internal/mcp"
-	"bridgeswarm/internal/swarm"
-	"bridgeswarm/internal/watch"
+	"github.com/cooodyli/bridgeSwarm/internal/board"
+	"github.com/cooodyli/bridgeSwarm/internal/driver"
+	clidriver "github.com/cooodyli/bridgeSwarm/internal/driver/cli"
+	t3driver "github.com/cooodyli/bridgeSwarm/internal/driver/t3"
+	"github.com/cooodyli/bridgeSwarm/internal/install"
+	"github.com/cooodyli/bridgeSwarm/internal/mcp"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/watch"
 )
 
 // Version is set at build time via -ldflags "-X main.Version=...".
@@ -408,6 +408,11 @@ func cmdManage(ctx context.Context, args []string, globalHome string, stdout, st
 	workspaceMode := fs.String("workspace-mode", "", "workspace mode (inherit, share, branch)")
 	var ownedPaths stringListFlag
 	fs.Var(&ownedPaths, "owned-paths", "owned file/directory paths or globs (comma-separated or repeatable)")
+	var dependsOn stringListFlag
+	fs.Var(&dependsOn, "depends-on", "member names that must post [done] before auto-unlocking (comma-separated or repeatable)")
+	preVerifyCmd := fs.String("pre-verify-cmd", "", "optional deterministic shell command run before waking/unlocking this member")
+	var contextFiles stringListFlag
+	fs.Var(&contextFiles, "context-files", "key repo files for bounded [context-snapshot] on spawn (comma-separated or repeatable)")
 	branch := fs.String("branch", "", "optional git branch name for worktree")
 	pid := fs.Int("pid", 0, "optional worker process PID")
 	drv := fs.String("driver", "", "driver (t3, cli)")
@@ -450,6 +455,9 @@ func cmdManage(ctx context.Context, args []string, globalHome string, stdout, st
 		Workspace:     wsPath,
 		WorkspaceMode: wsMode,
 		OwnedPaths:    []string(ownedPaths),
+		DependsOn:     []string(dependsOn),
+		PreVerifyCmd:  *preVerifyCmd,
+		ContextFiles:  []string(contextFiles),
 		Branch:        *branch,
 		PID:           *pid,
 		Driver:        *drv,

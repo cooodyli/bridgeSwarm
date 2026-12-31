@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"bridgeswarm/internal/board"
-	"bridgeswarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/board"
+	"github.com/cooodyli/bridgeSwarm/internal/swarm"
 )
 
 // DiscoveredSwarm represents a swarm directory found in either bridgeSwarm or AGY storage.

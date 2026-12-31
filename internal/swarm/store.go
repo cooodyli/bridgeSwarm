@@ -354,7 +354,7 @@ func (s *Store) UpsertMember(name string, rec *MemberRecord) error {
 		if cp.Phase == "" {
 			cp.Phase = "RUNNING"
 		}
-		if cp.WakeMode == "" {
+		if cp.WakeMode == "" && cp.Phase != "QUEUED" {
 			cp.WakeMode = WakeWorking
 		}
 		if cp.WorkspaceMode == "" {
