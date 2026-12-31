@@ -21,6 +21,7 @@
   const ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
 
   const params = new URLSearchParams(window.location.search || '');
+  const pinnedSwarmId = Boolean((params.get('conversationId') || params.get('id') || '').trim());
   const initialTab = normalizeTab(params.get('tab'));
 
   const state = {
@@ -338,18 +339,36 @@
     }
   }
 
+  function getCustomSelectMenu(wrap) {
+    if (!wrap) return null;
+    if (wrap._cselectMenu) return wrap._cselectMenu;
+    const menu = wrap.querySelector('.cselect-menu');
+    if (menu) {
+      wrap._cselectMenu = menu;
+      menu._cselectWrap = wrap;
+    }
+    return menu;
+  }
+
   function renderSwarmSwitcher() {
     const wrap = $('swarm-switcher');
     if (!wrap) return;
-    if (state.swarms.length <= 1) {
-      wrap.classList.add('hidden');
+    const btn = $('swarm-title-btn');
+    const canSwitch = !pinnedSwarmId && state.swarms.length > 1;
+    wrap.classList.toggle('can-switch', canSwitch);
+    if (btn) {
+      btn.disabled = !canSwitch;
+      if (canSwitch) {
+        btn.title = `Switch swarm (${state.swarms.length} available)`;
+      } else {
+        btn.removeAttribute('title');
+      }
+    }
+    if (!canSwitch) {
+      closeAllPopovers();
       return;
     }
-    wrap.classList.remove('hidden');
-    const menu = wrap.querySelector('.cselect-menu');
-    const label = wrap.querySelector('.cselect-label');
-    const cur = state.swarms.find((sw) => sw.swarmId === state.swarmId);
-    if (label) label.textContent = cur ? `${state.swarms.length} swarms` : 'Switch swarm';
+    const menu = getCustomSelectMenu(wrap);
     if (menu) {
       menu.innerHTML = state.swarms.map((sw) => {
         const active = sw.swarmId === state.swarmId;
@@ -1381,7 +1400,8 @@
     const fillMenu = (inputId, includeAll) => {
       const wrap = document.querySelector(`.cselect[data-cselect="${inputId}"]`);
       if (!wrap) return;
-      const menu = wrap.querySelector('.cselect-menu');
+      const menu = getCustomSelectMenu(wrap);
+      if (!menu) return;
       const cur = $(inputId)?.value || '';
       const opts = [{ val: '', label: 'Anyone' }];
       if (includeAll) opts.push({ val: 'all', label: '@all' });
@@ -1399,7 +1419,8 @@
     const prefix = wrap.dataset.prefix || '';
     const lbl = wrap.querySelector('.cselect-label');
     if (lbl) lbl.textContent = `${prefix}: ${val ? (val === 'all' ? '@all' : '@' + val) : 'Anyone'}`;
-    wrap.querySelectorAll('.cselect-opt').forEach((opt) => {
+    const menu = getCustomSelectMenu(wrap);
+    menu?.querySelectorAll('.cselect-opt').forEach((opt) => {
       opt.classList.toggle('active', opt.dataset.cselectVal === val);
     });
   }
@@ -1795,14 +1816,28 @@
     document.querySelectorAll('.cselect.open').forEach((w) => {
       w.classList.remove('open');
       w.querySelector('.cselect-btn')?.setAttribute('aria-expanded', 'false');
-      w.querySelector('.cselect-menu')?.classList.add('hidden');
+      const menu = getCustomSelectMenu(w);
+      if (menu) {
+        menu.classList.add('hidden');
+        if (menu.parentElement !== w) w.appendChild(menu);
+      }
     });
   }
 
   function positionPopover(btn, menu) {
     const r = btn.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, Math.min(window.innerWidth - 190, r.left))}px`;
-    menu.style.top = `${Math.min(window.innerHeight - 240, r.bottom + 5)}px`;
+    const mw = menu.offsetWidth || 200;
+    const mh = menu.offsetHeight || 180;
+    const pad = 8;
+    const left = Math.max(pad, Math.min(window.innerWidth - mw - pad, r.left));
+    let top = r.bottom + 6;
+    if (top + mh > window.innerHeight - pad && r.top - 6 - mh >= pad) {
+      top = r.top - 6 - mh;
+    } else {
+      top = Math.max(pad, Math.min(window.innerHeight - mh - pad, top));
+    }
+    menu.style.left = `${Math.round(left)}px`;
+    menu.style.top = `${Math.round(top)}px`;
   }
 
   // Tabs
@@ -1815,18 +1850,20 @@
     else if (e.key === 'ArrowLeft') { e.preventDefault(); selectTab(TABS[(i - 1 + TABS.length) % TABS.length], true); }
   });
 
-  // Popover selects (Swarm Switcher, From, To)
+  // Popover selects (Swarm Switcher, From, To) — portaled to document.body to escape sticky stacking contexts
   document.addEventListener('click', (e) => {
     const btn = e.target.closest('.cselect-btn');
     if (btn) {
+      if (btn.disabled) return;
       e.stopPropagation();
       const wrap = btn.closest('.cselect');
-      const menu = wrap?.querySelector('.cselect-menu');
+      const menu = getCustomSelectMenu(wrap);
       const wasOpen = wrap?.classList.contains('open');
       closeAllPopovers();
       if (!wasOpen && wrap && menu) {
         wrap.classList.add('open');
         btn.setAttribute('aria-expanded', 'true');
+        if (menu.parentElement !== document.body) document.body.appendChild(menu);
         menu.classList.remove('hidden');
         positionPopover(btn, menu);
       }
@@ -1835,7 +1872,8 @@
     const opt = e.target.closest('.cselect-opt');
     if (opt) {
       e.stopPropagation();
-      const wrap = opt.closest('.cselect');
+      const menu = opt.closest('.cselect-menu');
+      const wrap = menu?._cselectWrap || opt.closest('.cselect');
       const id = wrap?.dataset.cselect;
       const val = opt.dataset.cselectVal ?? '';
       closeAllPopovers();
@@ -1850,6 +1888,12 @@
     }
     if (!e.target.closest('.cselect-menu')) closeAllPopovers();
   });
+
+  window.addEventListener('scroll', (e) => {
+    if (e.target && e.target.closest && e.target.closest('.cselect-menu')) return;
+    closeAllPopovers();
+  }, true);
+  window.addEventListener('resize', () => closeAllPopovers());
 
   // Overview topology controls & interactions
   $('ov-flow-prev')?.addEventListener('click', () => ovFlowStepReplay(-1));

@@ -112,7 +112,7 @@ body {
 .header {
   position: sticky;
   top: 0;
-  z-index: 35;
+  z-index: 50;
   background: var(--sw-bg);
   border-bottom: 1px solid var(--sw-line);
   padding: 12px var(--inline) 0;
@@ -130,6 +130,52 @@ body {
   gap: 8px;
   min-width: 0;
   flex: 1 1 auto;
+}
+.title-switcher {
+  min-width: 0;
+  max-width: 100%;
+}
+.cselect-btn.title-switch-btn {
+  height: auto;
+  max-width: 100%;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sw-fg);
+  gap: 5px;
+  cursor: default;
+  transition: background-color 140ms ease;
+}
+.cselect-btn.title-switch-btn:hover {
+  border-color: transparent;
+  color: var(--sw-fg);
+}
+.title-switcher.can-switch .cselect-btn.title-switch-btn {
+  padding: 3px 6px;
+  margin-left: -6px;
+  cursor: pointer;
+}
+.title-switcher.can-switch .cselect-btn.title-switch-btn:hover,
+.title-switcher.can-switch.open .cselect-btn.title-switch-btn {
+  background: var(--sw-fill);
+}
+.title-switch-chev {
+  display: none;
+  flex: none;
+  color: var(--sw-fg-muted);
+  transition: transform 150ms ease, color 140ms ease;
+}
+.title-switcher.can-switch .title-switch-chev {
+  display: block;
+}
+.title-switcher.can-switch .title-switch-btn:hover .title-switch-chev,
+.title-switcher.can-switch.open .title-switch-chev {
+  color: var(--sw-fg);
+}
+.title-switcher.can-switch.open .title-switch-chev {
+  transform: rotate(180deg);
 }
 .swarm-title {
   margin: 0;
@@ -1441,8 +1487,9 @@ body {
 .cselect-menu {
   position: fixed;
   z-index: 9999;
-  min-width: 170px;
-  max-height: 260px;
+  min-width: 190px;
+  max-width: min(320px, calc(100vw - 16px));
+  max-height: min(280px, calc(100vh - 24px));
   overflow-y: auto;
   padding: 4px;
   border-radius: 10px;

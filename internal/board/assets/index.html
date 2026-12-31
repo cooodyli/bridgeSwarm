@@ -31,12 +31,11 @@
     <header class="header">
       <div class="header-row">
         <div class="title-wrap">
-          <h1 id="swarm-title" class="swarm-title" data-testid="swarm-title"></h1>
-          <div id="swarm-switcher" class="cselect switcher hidden" data-cselect="f-swarm">
+          <div id="swarm-switcher" class="cselect title-switcher" data-cselect="f-swarm">
             <input type="hidden" id="f-swarm" value="">
-            <button type="button" class="cselect-btn switcher-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Switch swarm" title="Switch swarm">
-              <span class="cselect-label">Swarms</span>
-              <svg class="cselect-chev" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+            <button type="button" id="swarm-title-btn" class="cselect-btn title-switch-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Switch swarm" disabled>
+              <h1 id="swarm-title" class="swarm-title" data-testid="swarm-title"></h1>
+              <svg class="title-switch-chev" width="13" height="13" viewBox="0 0 16 16" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" d="M4.5 6.5 8 10l3.5-3.5"/></svg>
             </button>
             <div class="cselect-menu hidden" role="listbox" aria-label="Available swarms"></div>
           </div>
