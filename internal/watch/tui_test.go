@@ -103,7 +103,7 @@ func TestWatchRunOnceWithLiveStatusAndProgress(t *testing.T) {
 	}
 
 	out := buf.String()
-	for _, want := range []string{"Demo Watch Swarm", "GOAL", "Ship Watch TUI", "@backend", "@verifier", "Running go test", "1 / 2", "50%"} {
+	for _, want := range []string{"Demo Watch Swarm", "GOAL", "Ship Watch TUI", "@backend", "@verifier", "Running go test", "2 Tasks 1/2"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("watch overview output missing %q:\n%s", want, out)
 		}
@@ -766,21 +766,27 @@ func TestGovmcBannerTelemetryAndDynamicTabRow(t *testing.T) {
 			t.Fatalf("line %d exceeds safe width %d (got %d): %q", i, width-1, w, ln)
 		}
 	}
-	// Row 0 is the breathing line; banner telemetry columns & ASCII logo are present.
+	// Row 0 is the breathing line; 4-row BRIDGE SWARM block logo + ● Live + 2-column (Swarm / Fleet) telemetry.
 	if strings.TrimSpace(lines[0]) != "" {
 		t.Fatalf("expected empty breathing line at row 0, got %q", lines[0])
 	}
-	for _, want := range []string{"bridgeSwarm", "Swarm / Source", "Tasks done / total", "Agents active / total", "Board messages", "Swarm state / elapsed", "Driver / Models"} {
+	for _, want := range []string{"█▀▀▄", "● Live", "Swarm", "Fleet", "Demo Watch Swarm", "agents"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("full banner missing %q:\n%s", want, view)
 		}
 	}
-	// Dynamic tabRow in full-banner mode is row 7 (1 breathing + 5 banner + 1 breathing).
-	if len(m.tabHits) != 5 || m.tabHits[0].row != 7 {
-		t.Fatalf("expected 5 tabHits at dynamic row 7, got %+v", m.tabHits)
+	// Redundant metrics already shown in the tab bar must NOT appear in the banner.
+	for _, unwanted := range []string{"Tasks done / total", "Board messages", "standing by", "hive watch"} {
+		if strings.Contains(view, unwanted) {
+			t.Fatalf("banner should not contain redundant metric %q:\n%s", unwanted, view)
+		}
+	}
+	// Dynamic tabRow in full-banner mode is row 6 (1 breathing + 4 banner + 1 breathing).
+	if len(m.tabHits) != 5 || m.tabHits[0].row != 6 {
+		t.Fatalf("expected 5 tabHits at dynamic row 6, got %+v", m.tabHits)
 	}
 
-	// Click [5 Raw] on dynamic row 7.
+	// Click [5 Raw] on dynamic row 6.
 	rawTab := m.tabHits[4]
 	m.Update(tea.MouseMsg{X: rawTab.startX + 2, Y: rawTab.row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	if m.activeTab != TabRaw {

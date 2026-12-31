@@ -1038,22 +1038,18 @@ func (m *Model) renderHeader(w int) string {
 
 	var headerPrefix []string
 	var tabRow int
-	if m.width >= 96 && m.height >= 24 {
-		// Full govmc-style header: 1 breathing row + 5-row ASCII logo & 3-col telemetry + 1 breathing row.
+	if m.width >= 104 && m.height >= 24 {
+		// Full BridgeSwarm header: 1 breathing row + 4-row block logo & 2-col telemetry + 1 breathing row.
 		headerPrefix = append(headerPrefix, "")
 		headerPrefix = append(headerPrefix, m.renderBannerTelemetry(w, title, statusBadge)...)
 		headerPrefix = append(headerPrefix, "")
-		tabRow = len(headerPrefix) // row 7
+		tabRow = len(headerPrefix) // row 6
 	} else {
 		// Compact header for narrow/short terminals.
-		srcTag := styleMuted.Render(fmt.Sprintf("[%s]", nonEmpty(m.snap.Meta.Source, "bridgeswarm")))
-		topLeft := styleTitle.Render(truncate(title, maxInt(20, w-36))) + " " + srcTag
-		topRight := statusBadge + "  " + styleSub.Render(fmt.Sprintf("%d%% (%d/%d)", p.Percent, p.Done, p.Total))
-		gap := w - lipgloss.Width(topLeft) - lipgloss.Width(topRight)
-		if gap < 2 {
-			gap = 2
-		}
-		headerPrefix = append(headerPrefix, topLeft+strings.Repeat(" ", gap)+topRight)
+		brand := lipgloss.NewStyle().Bold(true).Foreground(colorLogoCyan).Render("Bridge") +
+			lipgloss.NewStyle().Bold(true).Foreground(colorCoordGold).Render("Swarm")
+		topLeft := brand + "  " + statusBadge + "  " + styleTitle.Render(truncate(title, maxInt(16, w-34)))
+		headerPrefix = append(headerPrefix, topLeft)
 		tabRow = 1
 	}
 
@@ -1121,25 +1117,28 @@ func (m *Model) renderHeader(w int) string {
 }
 
 func (m *Model) renderBannerTelemetry(w int, title, statusBadge string) []string {
-	logoLines := [5]string{
-		"   __                             ",
-		"  / /  ___ _    _____ ________ _  ",
-		" / _ \\(_-<| |/|/ / _ `/ __/  ' \\  ",
-		"/_.__/___/|__,__/\\_,_/_/ /_/_/_/  ",
-		"  bridgeSwarm · hive watch        ",
+	bridgeArt := [3]string{
+		"█▀▀▄ █▀▀▄ █ █▀▀▄ ▄▀▀▀ █▀▀ ",
+		"█▀▀▄ █▄▄▀ █ █  █ █ ▀█ █▀▀ ",
+		"█▄▄▀ █  █ █ █▄▄▀ ▀▄▄▀ █▄▄ ",
 	}
-	logoW := 34
-	logoStyle := lipgloss.NewStyle().Foreground(colorLogoCyan).Bold(true)
-	logoSubStyle := lipgloss.NewStyle().Foreground(colorMuted)
+	swarmArt := [3]string{
+		" ▄▀▀▀ █   █ ▄▀▀▄ █▀▀▄ █▄ ▄█",
+		" ▀▀▀▄ █ █ █ █▀▀█ █▄▄▀ █ ▀ █",
+		" ▄▄▄▀ ▀▄▀▄▀ █  █ █  █ █   █",
+	}
+	const logoW = 53
+
+	bridgeStyle := lipgloss.NewStyle().Foreground(colorLogoCyan).Bold(true)
+	swarmStyle := lipgloss.NewStyle().Foreground(colorCoordGold).Bold(true)
 	lblStyle := lipgloss.NewStyle().Foreground(colorTelemetryLbl)
-	pctStyle := lipgloss.NewStyle().Foreground(colorPercentVio).Bold(true)
 	sepStr := lipgloss.NewStyle().Foreground(colorBorder).Render(" │ ")
 
-	// 3 telemetry columns share remaining width after logo + 3 vertical dividers (3 * 3 = 9 cols).
-	rem := w - logoW - 9
-	colW := rem / 3
-	if colW < 16 {
-		colW = 16
+	// 2 airy high-signal columns share remaining width after logo + 2 vertical dividers (2 * 3 = 6 cols).
+	rem := w - logoW - 6
+	colW := rem / 2
+	if colW < 18 {
+		colW = 18
 	}
 
 	p := m.snap.Progress
@@ -1150,46 +1149,34 @@ func (m *Model) renderBannerTelemetry(w int, title, statusBadge string) []string
 	}
 
 	totalMembers := len(m.snap.Members.Members)
-	standingBy := maxInt(0, totalMembers-p.Working)
-	if standingBy == 0 && p.Waiting > 0 {
-		standingBy = p.Waiting
+	var fleetPulse string
+	if p.Working > 0 {
+		fleetPulse = styleWorkingText.Render(fmt.Sprintf("%d working", p.Working)) +
+			styleMuted.Render(fmt.Sprintf(" / %d agents", totalMembers))
+	} else {
+		fleetPulse = styleSub.Render("Idle") +
+			styleMuted.Render(fmt.Sprintf("  %d agents", totalMembers))
 	}
 
-	col1 := [5]string{
-		lblStyle.Render("Swarm / Source"),
+	// Row 3 under the logo: real-time status + concise elapsed duration (no '·', no 'elapsed' word).
+	elapsed := m.formatElapsedShort()
+	liveLine := statusBadge
+	if elapsed != "" {
+		liveLine += "   " + styleMuted.Render(elapsed)
+	}
+
+	col1 := [4]string{
+		lblStyle.Render("Swarm"),
 		styleTitle.Render(truncate(title, colW)),
-		styleMuted.Render(truncate(fmt.Sprintf("%s · %s", src, shortID), colW)),
-		lblStyle.Render("Tasks done / total"),
-		styleDoneBadge.Render(fmt.Sprintf("%d / %d", p.Done, p.Total)) + "  " + pctStyle.Render(fmt.Sprintf("%d%%", p.Percent)),
+		styleMuted.Render(truncate(fmt.Sprintf("%s  %s", src, shortID), colW)),
+		"",
 	}
 
-	agentsLbl := "Agents active / total"
-	stateLbl := "Swarm state / elapsed"
-	agentsVal := styleWorkingText.Render(fmt.Sprintf("%d working", p.Working)) + styleSub.Render(fmt.Sprintf(" / %d total", totalMembers))
-	if colW < 21 {
-		agentsLbl = "Agents active"
-		stateLbl = "State / elapsed"
-		agentsVal = styleWorkingText.Render(fmt.Sprintf("%d active", p.Working)) + styleSub.Render(fmt.Sprintf(" / %d", totalMembers))
-	}
-
-	col2 := [5]string{
-		lblStyle.Render(agentsLbl),
-		agentsVal,
-		styleMuted.Render(fmt.Sprintf("%d standing by", standingBy)),
-		lblStyle.Render("Board messages"),
-		styleSub.Render(truncate(fmt.Sprintf("%d posts · head #%d", m.msgCount(), m.snap.Head), colW)),
-	}
-
-	elapsed := m.formatElapsed()
-	driverLabel := nonEmpty(m.snap.Meta.Driver, src)
-	modelSummary := m.summarizeModels()
-
-	col3 := [5]string{
-		lblStyle.Render(stateLbl),
-		statusBadge,
-		styleMuted.Render(truncate(elapsed, colW)),
-		lblStyle.Render("Driver / Models"),
-		styleSub.Render(truncate(fmt.Sprintf("%s · %s", driverLabel, modelSummary), colW)),
+	col2 := [4]string{
+		lblStyle.Render("Fleet"),
+		fleetPulse,
+		styleMuted.Render(truncate(m.summarizeModelsDetailed(), colW)),
+		"",
 	}
 
 	padCol := func(s string, width int) string {
@@ -1201,20 +1188,20 @@ func (m *Model) renderBannerTelemetry(w int, title, statusBadge string) []string
 		return clamped
 	}
 
-	out := make([]string, 5)
-	for i := 0; i < 5; i++ {
+	out := make([]string, 4)
+	for i := 0; i < 4; i++ {
 		var left string
-		if i < 4 {
-			left = logoStyle.Render(logoLines[i])
+		if i < 3 {
+			left = padCol(bridgeStyle.Render(bridgeArt[i])+swarmStyle.Render(swarmArt[i]), logoW)
 		} else {
-			left = logoSubStyle.Render(logoLines[i])
+			left = padCol(liveLine, logoW)
 		}
-		out[i] = left + sepStr + padCol(col1[i], colW) + sepStr + padCol(col2[i], colW) + sepStr + padCol(col3[i], colW)
+		out[i] = left + sepStr + padCol(col1[i], colW) + sepStr + padCol(col2[i], colW)
 	}
 	return out
 }
 
-func (m *Model) formatElapsed() string {
+func (m *Model) formatElapsedShort() string {
 	var start time.Time
 	if m.snap != nil {
 		for _, ts := range []string{m.snap.Meta.CreatedAt} {
@@ -1228,7 +1215,7 @@ func (m *Model) formatElapsed() string {
 		}
 	}
 	if start.IsZero() {
-		return "elapsed --"
+		return ""
 	}
 	d := time.Since(start)
 	if d < 0 {
@@ -1238,15 +1225,15 @@ func (m *Model) formatElapsed() string {
 	mins := int(d.Minutes()) % 60
 	secs := int(d.Seconds()) % 60
 	if hrs > 0 {
-		return fmt.Sprintf("elapsed %dh %02dm", hrs, mins)
+		return fmt.Sprintf("%dh %02dm", hrs, mins)
 	}
 	if mins > 0 {
-		return fmt.Sprintf("elapsed %dm %02ds", mins, secs)
+		return fmt.Sprintf("%dm %02ds", mins, secs)
 	}
-	return fmt.Sprintf("elapsed %ds", secs)
+	return fmt.Sprintf("%ds", secs)
 }
 
-func (m *Model) summarizeModels() string {
+func (m *Model) summarizeModelsDetailed() string {
 	if m.snap == nil {
 		return "-"
 	}
@@ -1267,8 +1254,20 @@ func (m *Model) summarizeModels() string {
 	case 1:
 		return list[0]
 	default:
-		return fmt.Sprintf("%d models", len(list))
+		short := make([]string, 0, minInt(2, len(list)))
+		for _, mod := range list[:minInt(2, len(list))] {
+			short = append(short, compactModelToken(mod))
+		}
+		return fmt.Sprintf("%d models  %s", len(list), strings.Join(short, " + "))
 	}
+}
+
+func compactModelToken(mod string) string {
+	parts := strings.Split(mod, "-")
+	if len(parts) >= 2 {
+		return parts[0] + "-" + parts[1]
+	}
+	return mod
 }
 
 func parseSwarmTime(s string) time.Time {
