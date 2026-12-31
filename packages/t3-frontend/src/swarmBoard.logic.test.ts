@@ -146,7 +146,7 @@ describe("swarmBoard.logic", () => {
     assert.ok(whOverride.split(/\s+/).includes("h-5"));
 
     const glyphSource = readFileSync(new URL("./SwarmGlyph.tsx", import.meta.url), "utf8");
-    assert.ok(glyphSource.includes('viewBox="0 0 16 16"'));
+    assert.ok(glyphSource.includes('viewBox="0 0 22 18"'));
     assert.ok(glyphSource.includes('className="h-full w-full overflow-visible"'));
     assert.equal(glyphSource.includes("size-full"), false);
     assert.equal(/hive\.js/i.test(glyphSource), false);
