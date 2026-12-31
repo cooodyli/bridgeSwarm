@@ -24,6 +24,9 @@ var (
 	colorAccent       = lipgloss.AdaptiveColor{Light: "#4F46E5", Dark: "#818CF8"}
 	colorTabActiveBg  = lipgloss.AdaptiveColor{Light: "#E5E7EB", Dark: "#252936"}
 	colorTabActiveBar = lipgloss.AdaptiveColor{Light: "#2563EB", Dark: "#60A5FA"}
+	colorLogoCyan     = lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#38BDF8"}
+	colorTelemetryLbl = lipgloss.AdaptiveColor{Light: "#0284C7", Dark: "#7DD3FC"}
+	colorPercentVio   = lipgloss.AdaptiveColor{Light: "#7C3AED", Dark: "#C4B5FD"}
 	colorReplay       = lipgloss.AdaptiveColor{Light: "#0369A1", Dark: "#38BDF8"}
 	colorPaused       = lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"}
 

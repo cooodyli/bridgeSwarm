@@ -1035,15 +1035,27 @@ func (m *Model) renderHeader(w int) string {
 	}
 
 	p := m.snap.Progress
-	srcTag := styleMuted.Render(fmt.Sprintf("[%s]", nonEmpty(m.snap.Meta.Source, "bridgeswarm")))
-	topLeft := styleTitle.Render(truncate(title, maxInt(20, w-36))) + " " + srcTag
-	topRight := statusBadge + "  " + styleSub.Render(fmt.Sprintf("%d%% (%d/%d)", p.Percent, p.Done, p.Total))
 
-	gap := w - lipgloss.Width(topLeft) - lipgloss.Width(topRight)
-	if gap < 2 {
-		gap = 2
+	var headerPrefix []string
+	var tabRow int
+	if m.width >= 96 && m.height >= 24 {
+		// Full govmc-style header: 1 breathing row + 5-row ASCII logo & 3-col telemetry + 1 breathing row.
+		headerPrefix = append(headerPrefix, "")
+		headerPrefix = append(headerPrefix, m.renderBannerTelemetry(w, title, statusBadge)...)
+		headerPrefix = append(headerPrefix, "")
+		tabRow = len(headerPrefix) // row 7
+	} else {
+		// Compact header for narrow/short terminals.
+		srcTag := styleMuted.Render(fmt.Sprintf("[%s]", nonEmpty(m.snap.Meta.Source, "bridgeswarm")))
+		topLeft := styleTitle.Render(truncate(title, maxInt(20, w-36))) + " " + srcTag
+		topRight := statusBadge + "  " + styleSub.Render(fmt.Sprintf("%d%% (%d/%d)", p.Percent, p.Done, p.Total))
+		gap := w - lipgloss.Width(topLeft) - lipgloss.Width(topRight)
+		if gap < 2 {
+			gap = 2
+		}
+		headerPrefix = append(headerPrefix, topLeft+strings.Repeat(" ", gap)+topRight)
+		tabRow = 1
 	}
-	line1 := topLeft + strings.Repeat(" ", gap) + topRight
 
 	// 5 govmc-style borderless padded tabs (no brackets, no dot separators).
 	memberCount := len(m.snap.Members.Members)
@@ -1075,7 +1087,7 @@ func (m *Model) renderHeader(w int) string {
 		wTab := lipgloss.Width(rendered)
 		m.tabHits = append(m.tabHits, tabHit{
 			tab:    t.tab,
-			row:    1,
+			row:    tabRow,
 			startX: curX,
 			endX:   curX + wTab - 1,
 		})
@@ -1104,7 +1116,176 @@ func (m *Model) renderHeader(w int) string {
 		divider = ruleStyle.Render(strings.Repeat("─", w))
 	}
 
-	return line1 + "\n" + line2 + "\n" + divider
+	all := append(headerPrefix, line2, divider)
+	return strings.Join(all, "\n")
+}
+
+func (m *Model) renderBannerTelemetry(w int, title, statusBadge string) []string {
+	logoLines := [5]string{
+		"   __                             ",
+		"  / /  ___ _    _____ ________ _  ",
+		" / _ \\(_-<| |/|/ / _ `/ __/  ' \\  ",
+		"/_.__/___/|__,__/\\_,_/_/ /_/_/_/  ",
+		"  bridgeSwarm · hive watch        ",
+	}
+	logoW := 34
+	logoStyle := lipgloss.NewStyle().Foreground(colorLogoCyan).Bold(true)
+	logoSubStyle := lipgloss.NewStyle().Foreground(colorMuted)
+	lblStyle := lipgloss.NewStyle().Foreground(colorTelemetryLbl)
+	pctStyle := lipgloss.NewStyle().Foreground(colorPercentVio).Bold(true)
+	sepStr := lipgloss.NewStyle().Foreground(colorBorder).Render(" │ ")
+
+	// 3 telemetry columns share remaining width after logo + 3 vertical dividers (3 * 3 = 9 cols).
+	rem := w - logoW - 9
+	colW := rem / 3
+	if colW < 16 {
+		colW = 16
+	}
+
+	p := m.snap.Progress
+	src := nonEmpty(m.snap.Meta.Source, "bridgeswarm")
+	shortID := m.snap.Meta.SwarmID
+	if len(shortID) > 8 {
+		shortID = shortID[:8]
+	}
+
+	totalMembers := len(m.snap.Members.Members)
+	standingBy := maxInt(0, totalMembers-p.Working)
+	if standingBy == 0 && p.Waiting > 0 {
+		standingBy = p.Waiting
+	}
+
+	col1 := [5]string{
+		lblStyle.Render("Swarm / Source"),
+		styleTitle.Render(truncate(title, colW)),
+		styleMuted.Render(truncate(fmt.Sprintf("%s · %s", src, shortID), colW)),
+		lblStyle.Render("Tasks done / total"),
+		styleDoneBadge.Render(fmt.Sprintf("%d / %d", p.Done, p.Total)) + "  " + pctStyle.Render(fmt.Sprintf("%d%%", p.Percent)),
+	}
+
+	agentsLbl := "Agents active / total"
+	stateLbl := "Swarm state / elapsed"
+	agentsVal := styleWorkingText.Render(fmt.Sprintf("%d working", p.Working)) + styleSub.Render(fmt.Sprintf(" / %d total", totalMembers))
+	if colW < 21 {
+		agentsLbl = "Agents active"
+		stateLbl = "State / elapsed"
+		agentsVal = styleWorkingText.Render(fmt.Sprintf("%d active", p.Working)) + styleSub.Render(fmt.Sprintf(" / %d", totalMembers))
+	}
+
+	col2 := [5]string{
+		lblStyle.Render(agentsLbl),
+		agentsVal,
+		styleMuted.Render(fmt.Sprintf("%d standing by", standingBy)),
+		lblStyle.Render("Board messages"),
+		styleSub.Render(truncate(fmt.Sprintf("%d posts · head #%d", m.msgCount(), m.snap.Head), colW)),
+	}
+
+	elapsed := m.formatElapsed()
+	driverLabel := nonEmpty(m.snap.Meta.Driver, src)
+	modelSummary := m.summarizeModels()
+
+	col3 := [5]string{
+		lblStyle.Render(stateLbl),
+		statusBadge,
+		styleMuted.Render(truncate(elapsed, colW)),
+		lblStyle.Render("Driver / Models"),
+		styleSub.Render(truncate(fmt.Sprintf("%s · %s", driverLabel, modelSummary), colW)),
+	}
+
+	padCol := func(s string, width int) string {
+		clamped := lipgloss.NewStyle().MaxWidth(width).Render(s)
+		cw := lipgloss.Width(clamped)
+		if cw < width {
+			return clamped + strings.Repeat(" ", width-cw)
+		}
+		return clamped
+	}
+
+	out := make([]string, 5)
+	for i := 0; i < 5; i++ {
+		var left string
+		if i < 4 {
+			left = logoStyle.Render(logoLines[i])
+		} else {
+			left = logoSubStyle.Render(logoLines[i])
+		}
+		out[i] = left + sepStr + padCol(col1[i], colW) + sepStr + padCol(col2[i], colW) + sepStr + padCol(col3[i], colW)
+	}
+	return out
+}
+
+func (m *Model) formatElapsed() string {
+	var start time.Time
+	if m.snap != nil {
+		for _, ts := range []string{m.snap.Meta.CreatedAt} {
+			if t := parseSwarmTime(ts); !t.IsZero() {
+				start = t
+				break
+			}
+		}
+		if start.IsZero() && len(m.snap.Messages) > 0 {
+			start = parseSwarmTime(m.snap.Messages[0].Time)
+		}
+	}
+	if start.IsZero() {
+		return "elapsed --"
+	}
+	d := time.Since(start)
+	if d < 0 {
+		d = 0
+	}
+	hrs := int(d.Hours())
+	mins := int(d.Minutes()) % 60
+	secs := int(d.Seconds()) % 60
+	if hrs > 0 {
+		return fmt.Sprintf("elapsed %dh %02dm", hrs, mins)
+	}
+	if mins > 0 {
+		return fmt.Sprintf("elapsed %dm %02ds", mins, secs)
+	}
+	return fmt.Sprintf("elapsed %ds", secs)
+}
+
+func (m *Model) summarizeModels() string {
+	if m.snap == nil {
+		return "-"
+	}
+	seen := make(map[string]struct{})
+	var list []string
+	for _, rec := range m.snap.Members.Members {
+		if mod := memberModel(rec); mod != "" {
+			if _, ok := seen[mod]; !ok {
+				seen[mod] = struct{}{}
+				list = append(list, mod)
+			}
+		}
+	}
+	sort.Strings(list)
+	switch len(list) {
+	case 0:
+		return "-"
+	case 1:
+		return list[0]
+	default:
+		return fmt.Sprintf("%d models", len(list))
+	}
+}
+
+func parseSwarmTime(s string) time.Time {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return time.Time{}
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, swarm.AGYTimeFormat} {
+		if layout == swarm.AGYTimeFormat {
+			if t, err := time.ParseInLocation(layout, s, time.Local); err == nil {
+				return t
+			}
+		} else if t, err := time.Parse(layout, s); err == nil {
+			return t
+		}
+	}
+	return time.Time{}
 }
 
 func (m *Model) renderFooter(w int) string {

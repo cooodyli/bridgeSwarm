@@ -103,7 +103,7 @@ func TestWatchRunOnceWithLiveStatusAndProgress(t *testing.T) {
 	}
 
 	out := buf.String()
-	for _, want := range []string{"Demo Watch Swarm", "GOAL", "Ship Watch TUI", "@backend", "@verifier", "Running go test", "50% (1/2)"} {
+	for _, want := range []string{"Demo Watch Swarm", "GOAL", "Ship Watch TUI", "@backend", "@verifier", "Running go test", "1 / 2", "50%"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("watch overview output missing %q:\n%s", want, out)
 		}
@@ -305,7 +305,7 @@ func TestViewportExactHeightAndBoardAutoFollow(t *testing.T) {
 	const h = 30
 	m := NewModel(context.Background(), target, snap, Options{Width: 100, Height: h, Tab: "board"})
 
-	// Verify ALL 5 tabs output exact height lines with header on line 1.
+	// Verify ALL 5 tabs output exact height lines with header at top.
 	for _, tab := range []Tab{TabOverview, TabTasks, TabBoard, TabMembers, TabRaw} {
 		m.activeTab = tab
 		view := m.View()
@@ -313,8 +313,9 @@ func TestViewportExactHeightAndBoardAutoFollow(t *testing.T) {
 		if len(lines) != h {
 			t.Fatalf("tab %d: expected exact %d lines, got %d", tab, h, len(lines))
 		}
-		if !strings.Contains(lines[0], "Demo Watch Swarm") {
-			t.Fatalf("tab %d: expected header on line 1, got %q", tab, lines[0])
+		headerBlock := strings.Join(lines[:m.lastHeaderLines], "\n")
+		if !strings.Contains(headerBlock, "Demo Watch Swarm") {
+			t.Fatalf("tab %d: expected swarm title in top header, got:\n%s", tab, headerBlock)
 		}
 	}
 
@@ -736,5 +737,53 @@ func TestRawFourSubTabsExportOpenDirAndTasksSubTabs(t *testing.T) {
 	m.Update(tea.MouseMsg{X: threadHit.startX + 1, Y: threadHit.row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
 	if !m.tasksByThread {
 		t.Fatalf("expected tasksByThread=true after clicking Thread sub-tab")
+	}
+}
+
+func TestGovmcBannerTelemetryAndDynamicTabRow(t *testing.T) {
+	dataRoot := t.TempDir()
+	seedDemoSwarm(t, dataRoot, "banner-test")
+
+	target, err := ResolveSwarmDir(dataRoot, "banner-test", []string{})
+	if err != nil {
+		t.Fatalf("ResolveSwarmDir: %v", err)
+	}
+	snap, err := LoadEnrichedSnapshot(context.Background(), target, nil)
+	if err != nil {
+		t.Fatalf("LoadEnrichedSnapshot: %v", err)
+	}
+
+	const width, height = 120, 36
+	m := NewModel(context.Background(), target, snap, Options{Width: width, Height: height})
+
+	view := m.View()
+	lines := strings.Split(view, "\n")
+	if len(lines) != height {
+		t.Fatalf("expected exact %d lines at 120x36, got %d", height, len(lines))
+	}
+	for i, ln := range lines {
+		if w := lipgloss.Width(ln); w > width-1 {
+			t.Fatalf("line %d exceeds safe width %d (got %d): %q", i, width-1, w, ln)
+		}
+	}
+	// Row 0 is the breathing line; banner telemetry columns & ASCII logo are present.
+	if strings.TrimSpace(lines[0]) != "" {
+		t.Fatalf("expected empty breathing line at row 0, got %q", lines[0])
+	}
+	for _, want := range []string{"bridgeSwarm", "Swarm / Source", "Tasks done / total", "Agents active / total", "Board messages", "Swarm state / elapsed", "Driver / Models"} {
+		if !strings.Contains(view, want) {
+			t.Fatalf("full banner missing %q:\n%s", want, view)
+		}
+	}
+	// Dynamic tabRow in full-banner mode is row 7 (1 breathing + 5 banner + 1 breathing).
+	if len(m.tabHits) != 5 || m.tabHits[0].row != 7 {
+		t.Fatalf("expected 5 tabHits at dynamic row 7, got %+v", m.tabHits)
+	}
+
+	// Click [5 Raw] on dynamic row 7.
+	rawTab := m.tabHits[4]
+	m.Update(tea.MouseMsg{X: rawTab.startX + 2, Y: rawTab.row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if m.activeTab != TabRaw {
+		t.Fatalf("expected TabRaw after clicking dynamic tabRow, got %d", m.activeTab)
 	}
 }
