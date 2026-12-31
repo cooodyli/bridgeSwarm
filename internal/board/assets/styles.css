@@ -620,7 +620,7 @@ body {
 .ovf-replay-bar {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
 }
 .ovf-seg-group {
@@ -644,8 +644,7 @@ body {
 }
 .ovf-seg-group > .ov-ctrl-btn:hover:not(:disabled),
 .ovf-seg-group > .ov-ctrl-btn.is-playing,
-.ovf-seg-group > .ov-ctrl-btn.is-paused,
-.ovf-seg-group > .ov-ctrl-btn.is-live-btn.is-live {
+.ovf-seg-group > .ov-ctrl-btn.is-paused {
   z-index: 2;
 }
 .ovf-step-label {
@@ -658,13 +657,14 @@ body {
   font-variant-numeric: tabular-nums;
   color: var(--sw-fg-muted);
   padding: 0 2px;
+  margin-left: 2px;
   white-space: nowrap;
 }
 
 .ov-flow-controls {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex: none;
 }
 .ov-ctrl-btn {
