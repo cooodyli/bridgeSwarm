@@ -51,53 +51,79 @@
   }
 
   // Brand-new original 22x18 plump chibi pixel-art bee (NO stick legs, NO antennae).
-  // Legend:
-  //   '.' transparent
-  //   'O' warm dark-chocolate outline (#3d2422)
-  //   'H' bright cream-tinted upper highlight
-  //   'B' saturated mid-tone role body
-  //   'D' soft shadow belly
-  //   'S' warm dark-brown bee stripe (#4a2c26)
-  //   'K' rosy pink cheek (#ff9fb2)
-  //   'C' golden crown (#facc15) — coordinator only
-  //   'G' ruby crown gem (#ef4444) — coordinator only
-  //   'T' cute stinger nub
+  // Shifted cleanly so fuller double-layered wings arch gracefully above the back.
   const CHIBI_GRID = [
     '......................', // 0
-    '......C..C..C.........', // 1
-    '......CCCGCCC.........', // 2
-    '.......OOOOO..........', // 3 (crown base shadow / top head)
-    '.....OOOOOOOOO........', // 4
-    '....OOHHHHBBBBOO......', // 5
-    '...OHHHHBBBBSSBBBO....', // 6
-    '..OOHHHBBBBSSBBBSSBO..', // 7
-    '..OOBBBBBBBSSBBBSSBO..', // 8
-    '..OOBBBBBBBSSBBBSSBOT.', // 9
-    '..OOBKBBBBBSSBBBSSBO..', // 10
-    '...OODDDDDDSSDDSSDO...', // 11
-    '....OODDDDDDDDDDDO....', // 12
-    '.....OOOOOOOOOOOO.....', // 13
-    '......................', // 14
+    '......................', // 1
+    '......C..C..C.........', // 2
+    '......CCCGCCC.........', // 3
+    '.......OOOOO..........', // 4
+    '.....OOOOOOOOO........', // 5
+    '....OOHHHHBBBBOO......', // 6
+    '...OHHHHBBBBSSBBBO....', // 7
+    '..OOHHHBBBBSSBBBSSBO..', // 8
+    '..OOBBBBBBBSSBBBSSBO..', // 9
+    '..OOBBBBBBBSSBBBSSBOT.', // 10
+    '..OOBKBBBBBSSBBBSSBO..', // 11
+    '...OODDDDDDSSDDSSDO...', // 12
+    '....OODDDDDDDDDDDO....', // 13
+    '.....OOOOOOOOOOOO.....', // 14
     '......................', // 15
     '......................', // 16
     '......................', // 17
   ];
 
-  // Fluffy rounded translucent sky-blue wings (22x18 coordinates, top-right of body).
-  const WING_FRAME_0 = {
-    rim:  [[12, 2], [13, 2], [14, 2], [15, 2], [11, 3], [16, 3], [11, 4], [16, 4], [12, 5], [15, 5]],
-    fill: [[12, 3], [13, 3], [14, 3], [15, 3], [12, 4], [13, 4], [14, 4], [15, 4], [13, 5], [14, 5]],
-  };
-  const WING_FRAME_1 = {
-    rim:  [[13, 4], [14, 4], [15, 4], [16, 4], [12, 5], [17, 5], [13, 6], [16, 6]],
-    fill: [[13, 5], [14, 5], [15, 5], [16, 5], [14, 6], [15, 6]],
-  };
-  const WING_REST = {
-    rim:  [[12, 3], [13, 3], [14, 3], [15, 3], [11, 4], [16, 4], [12, 5], [15, 5]],
-    fill: [[12, 4], [13, 4], [14, 4], [15, 4], [13, 5], [14, 5]],
+  // Expressive double-layered translucent sky-blue pixel wings
+  // (front wing + offset back wing with #5b9be0 outline, #b7dcff fill, #f0f8ff highlight).
+  const WING_UP = {
+    outline: [
+      // back wing (higher, slightly right)
+      [14, 0], [15, 0], [16, 0], [13, 1], [17, 1], [17, 2], [17, 3], [16, 4],
+      // front wing (fuller rounded arch)
+      [10, 1], [11, 1], [12, 1], [9, 2], [13, 2], [9, 3], [14, 3], [9, 4], [14, 4], [10, 5], [11, 5], [12, 5], [13, 5],
+    ],
+    fill: [
+      [14, 1], [15, 1], [16, 1], [14, 2], [15, 2], [16, 2], [15, 3], [16, 3], [15, 4],
+      [10, 2], [11, 2], [12, 2], [10, 3], [11, 3], [12, 3], [13, 3], [10, 4], [11, 4], [12, 4], [13, 4],
+    ],
+    hi: [
+      [14, 1], [15, 1], [11, 2], [12, 2], [11, 3],
+    ],
   };
 
-  // Subtle soft-slate pixel 'z' floating top-left when waiting/parked.
+  const WING_DOWN = {
+    outline: [
+      // back wing swept lower
+      [15, 3], [16, 3], [17, 3], [18, 4], [18, 5], [17, 6], [16, 6],
+      // front wing swept down-back
+      [11, 4], [12, 4], [13, 4], [14, 4], [10, 5], [15, 5], [10, 6], [15, 6], [11, 7], [12, 7], [13, 7], [14, 7],
+    ],
+    fill: [
+      [15, 4], [16, 4], [17, 4], [16, 5], [17, 5],
+      [11, 5], [12, 5], [13, 5], [14, 5], [11, 6], [12, 6], [13, 6], [14, 6],
+    ],
+    hi: [
+      [12, 5], [13, 5], [16, 4],
+    ],
+  };
+
+  const WING_REST = {
+    outline: [
+      // back wing tucked
+      [14, 2], [15, 2], [16, 2], [17, 3], [17, 4], [16, 5],
+      // front wing gently arched
+      [11, 3], [12, 3], [13, 3], [10, 4], [14, 4], [10, 5], [15, 5], [11, 6], [12, 6], [13, 6], [14, 6],
+    ],
+    fill: [
+      [14, 3], [15, 3], [16, 3], [15, 4], [16, 4],
+      [11, 4], [12, 4], [13, 4], [11, 5], [12, 5], [13, 5], [14, 5],
+    ],
+    hi: [
+      [12, 4], [13, 4], [15, 3],
+    ],
+  };
+
+  // Subtle soft-slate pixel 'z' floating top-left for standalone sprites.
   const SLEEP_Z = [
     [1, 1], [2, 1], [3, 1],
     [2, 2],
@@ -106,12 +132,14 @@
 
   const spriteCache = new Map();
 
-  function beeSrc(name, status = 'waiting', frame = 0, isCoord = false) {
+  function beeSrc(name, status = 'waiting', frame = 0, isCoord = false, { includeZ = true } = {}) {
     const coord = Boolean(isCoord || name === 'coordinator');
-    const st = status === 'working' ? 'working' : (status === 'killed' ? 'killed' : 'waiting');
+    const isNeeds = status === 'needs_you';
+    const st = (status === 'working' || isNeeds) ? 'working' : (status === 'killed' ? 'killed' : 'waiting');
     const fr = st === 'working' ? (frame ? 1 : 0) : 0;
     const baseHex = st === 'killed' ? '#94a3b8' : memberColor(name, coord);
-    const cacheKey = `${coord ? 'C' : 'W'}|${baseHex}|${st}|${fr}`;
+    const zFlag = includeZ && st === 'waiting' ? 'Z' : 'N';
+    const cacheKey = `${coord ? 'C' : 'W'}|${baseHex}|${st}|${fr}|${zFlag}`;
     if (spriteCache.has(cacheKey)) return spriteCache.get(cacheKey);
 
     const canvas = document.createElement('canvas');
@@ -132,8 +160,6 @@
       T: st === 'killed' ? '#475569' : '#4a2c26',
     };
 
-    const yShift = st === 'working' && fr === 1 ? 1 : 0;
-
     // 1. Draw body pixels (with coordinator crown only when coord === true)
     for (let y = 0; y < 18; y++) {
       const row = CHIBI_GRID[y];
@@ -141,40 +167,36 @@
         const ch = row[x];
         if (ch === '.') continue;
         if ((ch === 'C' || ch === 'G') && !coord) continue;
-        if (y === 3 && !coord && (x >= 7 && x <= 11)) continue;
+        if (y === 4 && !coord && (x >= 7 && x <= 11)) continue;
         ctx.fillStyle = palette[ch] || palette.B;
-        ctx.fillRect(x, y + yShift, 1, 1);
+        ctx.fillRect(x, y, 1, 1);
       }
     }
 
     // 2. Draw expressive eye (2x2 with 1px white sparkle when working; calm closed lash when resting)
     if (st === 'working') {
       ctx.fillStyle = '#261412';
-      ctx.fillRect(5, 8 + yShift, 2, 2);
+      ctx.fillRect(5, 9, 2, 2);
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(5, 8 + yShift, 1, 1);
+      ctx.fillRect(5, 9, 1, 1);
     } else {
       ctx.fillStyle = palette.O;
-      ctx.fillRect(5, 9 + yShift, 2, 1);
+      ctx.fillRect(5, 10, 2, 1);
     }
 
-    // 3. Draw fluffy rounded translucent sky-blue wings on top-right
-    const wing = st === 'working' ? (fr === 0 ? WING_FRAME_0 : WING_FRAME_1) : WING_REST;
-    ctx.fillStyle = st === 'killed' ? 'rgba(148,163,184,0.45)' : 'rgba(125,211,252,0.82)';
-    for (const [wx, wy] of wing.rim) {
-      ctx.fillRect(wx, wy + yShift, 1, 1);
-    }
-    ctx.fillStyle = st === 'killed' ? 'rgba(226,232,240,0.5)' : 'rgba(224,242,254,0.92)';
-    for (const [wx, wy] of wing.fill) {
-      ctx.fillRect(wx, wy + yShift, 1, 1);
-    }
+    // 3. Draw fuller double-layered translucent sky-blue wings
+    const wing = st === 'working' ? (fr === 0 ? WING_UP : WING_DOWN) : WING_REST;
+    ctx.fillStyle = st === 'killed' ? 'rgba(100,116,139,0.55)' : 'rgba(91,155,224,0.92)';
+    for (const [wx, wy] of wing.outline) ctx.fillRect(wx, wy, 1, 1);
+    ctx.fillStyle = st === 'killed' ? 'rgba(203,213,225,0.55)' : 'rgba(183,220,255,0.88)';
+    for (const [wx, wy] of wing.fill) ctx.fillRect(wx, wy, 1, 1);
+    ctx.fillStyle = st === 'killed' ? 'rgba(241,245,249,0.65)' : 'rgba(240,248,255,0.96)';
+    for (const [wx, wy] of wing.hi) ctx.fillRect(wx, wy, 1, 1);
 
-    // 4. Subtle soft-slate 'z' top-left when resting
-    if (st === 'waiting') {
+    // 4. Subtle soft-slate 'z' top-left for standalone <img> uses
+    if (includeZ && st === 'waiting') {
       ctx.fillStyle = 'rgba(148,163,184,0.92)';
-      for (const [zx, zy] of SLEEP_Z) {
-        ctx.fillRect(zx, zy, 1, 1);
-      }
+      for (const [zx, zy] of SLEEP_Z) ctx.fillRect(zx, zy, 1, 1);
     }
 
     const url = canvas.toDataURL('image/png');
@@ -300,19 +322,26 @@
       .replace(/"/g, '&quot;');
   }
 
+  const PIXEL_Z_SVG = '<svg class="bee-z" viewBox="0 0 5 5" width="7" height="7" aria-hidden="true"><path fill="currentColor" d="M0 0h4v1H3v1H2v1h2v1H0V3h1V2h1V1H0z"/></svg>';
+
   function renderAvatar(member, { size = 42, showProvider = true, showStatusDot = true, source = '' } = {}) {
     const name = typeof member === 'string' ? member : (member?.name || '?');
     const isCoord = Boolean(member?.role === 'coordinator' || name === 'coordinator');
     const status = member?.killed ? 'killed' : (member?.status || 'waiting');
     const isWorking = status === 'working';
+    const isNeedsYou = status === 'needs_you';
+    const isFlapping = isWorking || isNeedsYou;
+    const isSleeping = !isFlapping && status !== 'killed';
     const isKilled = status === 'killed';
     const color = memberColor(name, isCoord);
-    const imgW = Math.round(size * 0.74);
+    const imgW = Math.round(size * 0.78);
     const imgH = Math.round(imgW * (18 / 22));
-    const f0 = beeSrc(name, status, 0, isCoord);
-    const spriteHtml = isWorking
-      ? `<span class="bee-stack"><img class="bee-px f0" src="${f0}" width="${imgW}" height="${imgH}" alt=""><img class="bee-px f1" src="${beeSrc(name, 'working', 1, isCoord)}" width="${imgW}" height="${imgH}" alt=""></span>`
-      : `<img class="bee-px" src="${f0}" width="${imgW}" height="${imgH}" alt="">`;
+    const f0 = beeSrc(name, status, 0, isCoord, { includeZ: false });
+    const spriteHtml = isFlapping
+      ? `<span class="bee-stack"><img class="bee-px f0" src="${f0}" width="${imgW}" height="${imgH}" alt=""><img class="bee-px f1" src="${beeSrc(name, 'working', 1, isCoord, { includeZ: false })}" width="${imgW}" height="${imgH}" alt=""></span>`
+      : `<span class="bee-rest-wrap"><img class="bee-px" src="${f0}" width="${imgW}" height="${imgH}" alt=""></span>`;
+
+    const zHtml = isSleeping ? PIXEL_Z_SVG : '';
 
     const dotHtml = showStatusDot
       ? `<span class="chat-av-dot ${escHtml(status)}${isWorking ? ' is-live' : ''}" title="${escHtml(status)}"></span>`
@@ -330,12 +359,14 @@
       'bee-av',
       isCoord ? 'is-coord' : '',
       isWorking ? 'is-working' : '',
+      isNeedsYou ? 'is-needs-you' : '',
+      isSleeping ? 'is-sleeping' : '',
       isKilled ? 'is-killed' : '',
       size <= 36 ? 'sm' : 'lg',
     ].filter(Boolean).join(' ');
 
     const beeKey = `${status}|${member?.model || ''}|${member?.driver || ''}|${source || ''}`;
-    return `<span class="${cls}" style="--av:${escHtml(color)};width:${size}px;height:${size}px" data-member="${escHtml(name)}" data-bee-key="${escHtml(beeKey)}" aria-hidden="true">${spriteHtml}${dotHtml}${provHtml}</span>`;
+    return `<span class="${cls}" style="--av:${escHtml(color)};width:${size}px;height:${size}px" data-member="${escHtml(name)}" data-bee-key="${escHtml(beeKey)}" aria-hidden="true">${spriteHtml}${zHtml}${dotHtml}${provHtml}</span>`;
   }
 
   window.BridgeBees = {
