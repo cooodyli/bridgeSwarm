@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	clidriver "bridgeswarm/internal/driver/cli"
 	t3driver "bridgeswarm/internal/driver/t3"
 	"bridgeswarm/internal/mcp"
+	"bridgeswarm/internal/swarm"
 	_ "modernc.org/sqlite"
 )
 
@@ -535,4 +537,221 @@ func waitUntil(t *testing.T, timeout time.Duration, cond func() bool) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatalf("condition not met within %s", timeout)
+}
+
+func TestCLIOwnedPathsSoftFeedbackScopedReadAndLoopEscalation(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+
+	home := t.TempDir()
+	repoDir := initTempGitRepo(t)
+	ctx := context.Background()
+
+	execCLI := func(args ...string) string {
+		t.Helper()
+		var out, errBuf bytes.Buffer
+		if err := run(ctx, args, &out, &errBuf); err != nil {
+			t.Fatalf("run(%v) failed: %v\nstderr: %s", args, err, errBuf.String())
+		}
+		return out.String()
+	}
+
+	swarmID := "guard-cli-e2e"
+
+	// 1. Init swarm with repoDir as workdir and t3 driver.
+	_ = execCLI("--home", home, "manage", "--action", "init", "--swarm", swarmID,
+		"--title", "Guardrails & Scoped Read CLI E2E", "--driver", "t3",
+		"--workdir", repoDir, "--t3-thread-id", "th-coord")
+
+	// 2. Add author with repeatable + comma-separated --owned-paths, and verifier.
+	_ = execCLI("--home", home, "manage", "--action", "add", "--swarm", swarmID,
+		"--name", "author", "--t3-thread-id", "th-author",
+		"--owned-paths", "internal/swarm/,internal/mcp/*",
+		"--owned-paths", "internal/driver/driver.go",
+		"--brief", "Own core packages")
+	_ = execCLI("--home", home, "manage", "--action", "add", "--swarm", swarmID,
+		"--name", "verifier", "--t3-thread-id", "th-verifier",
+		"--brief", "Verify author changes")
+
+	// Verify owned_paths persisted and visible in status.
+	statusOut := execCLI("--home", home, "manage", "--action", "status", "--swarm", swarmID)
+	var statusRes mcp.ManageResult
+	if err := json.Unmarshal([]byte(statusOut), &statusRes); err != nil {
+		t.Fatalf("unmarshal status: %v", err)
+	}
+	var authorView *mcp.MemberStatusView
+	for i := range statusRes.Members {
+		if statusRes.Members[i].Name == "author" {
+			authorView = &statusRes.Members[i]
+		}
+	}
+	wantOwned := []string{"internal/swarm/", "internal/mcp/*", "internal/driver/driver.go"}
+	if authorView == nil || !reflect.DeepEqual(authorView.OwnedPaths, wantOwned) {
+		t.Fatalf("expected author OwnedPaths=%v, got %+v", wantOwned, authorView)
+	}
+
+	// Update owned_paths via bind.
+	_ = execCLI("--home", home, "manage", "--action", "bind", "--swarm", swarmID,
+		"--name", "author", "--owned-paths", "internal/swarm/")
+
+	// 3. Modify an owned file and an out-of-scope file in repoDir, then post [done].
+	if err := os.MkdirAll(filepath.Join(repoDir, "internal", "swarm"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "internal", "swarm", "ok.go"), []byte("package swarm\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoDir, "README.md"), []byte("edited outside owned_paths\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	doneOut := execCLI("--home", home, "post", "--swarm", swarmID, "--agent", "author",
+		"--text", "@verifier [done] ready for review")
+	var doneRes mcp.PostResult
+	if err := json.Unmarshal([]byte(doneOut), &doneRes); err != nil {
+		t.Fatalf("unmarshal doneRes: %v\n%s", err, doneOut)
+	}
+	if doneRes.Status != "posted" || !doneRes.IsDone {
+		t.Fatalf("expected non-blocking posted [done], got %+v", doneRes)
+	}
+	if !reflect.DeepEqual(doneRes.OutOfScopeFiles, []string{"README.md"}) {
+		t.Fatalf("expected out_of_scope_files=[README.md], got %v", doneRes.OutOfScopeFiles)
+	}
+	if len(doneRes.WakeInstructions) != 1 || !strings.Contains(doneRes.WakeInstructions[0].Params["message"].(string), "[ownership-note]") {
+		t.Fatalf("expected [ownership-note] in wake instruction, got %+v", doneRes.WakeInstructions)
+	}
+
+	// 4. Scoped reads via CLI flags (--mentions-only, --channel, --brief-only).
+	_ = execCLI("--home", home, "post", "--swarm", swarmID, "--agent", "verifier",
+		"--channel", "ops", "--text", "@coordinator ops telemetry")
+
+	// --mentions-only for author: gets seq 1 (brief to author) and seq 3 (sent by author), skips seq 2 (brief to verifier) and seq 4 (ops to coord).
+	scopedOut := execCLI("--home", home, "read", "--swarm", swarmID, "--agent", "author", "--mentions-only")
+	var scopedRes mcp.ReadResult
+	if err := json.Unmarshal([]byte(scopedOut), &scopedRes); err != nil {
+		t.Fatalf("unmarshal scopedRes: %v", err)
+	}
+	if scopedRes.Head != 4 || len(scopedRes.Messages) != 2 || scopedRes.Messages[0].Seq != 1 || scopedRes.Messages[1].Seq != 3 {
+		t.Fatalf("unexpected --mentions-only read result: %+v", scopedRes)
+	}
+
+	// --channel ops -> only seq 4.
+	opsOut := execCLI("--home", home, "read", "--swarm", swarmID, "--channel", "ops")
+	var opsRes mcp.ReadResult
+	if err := json.Unmarshal([]byte(opsOut), &opsRes); err != nil {
+		t.Fatalf("unmarshal opsRes: %v", err)
+	}
+	if opsRes.Head != 4 || len(opsRes.Messages) != 1 || opsRes.Messages[0].Seq != 4 {
+		t.Fatalf("unexpected --channel ops read result: %+v", opsRes)
+	}
+
+	// --brief-only --channel main -> seq 1 and seq 2.
+	briefOut := execCLI("--home", home, "read", "--swarm", swarmID, "--channel", "main", "--brief-only")
+	var briefRes mcp.ReadResult
+	if err := json.Unmarshal([]byte(briefOut), &briefRes); err != nil {
+		t.Fatalf("unmarshal briefRes: %v", err)
+	}
+	if briefRes.Head != 4 || len(briefRes.Messages) != 2 || briefRes.Messages[0].Seq != 1 || briefRes.Messages[1].Seq != 2 {
+		t.Fatalf("unexpected --brief-only --channel main read result: %+v", briefRes)
+	}
+
+	// 5. Ping-pong loop auto-escalation via CLI (author <-> verifier for 5 alternating turns).
+	// seq 3 was already author -> @verifier, and seq 4 was verifier -> @coordinator (breaks streak for verifier).
+	// Start fresh 5 alternating turns:
+	pingPong := []struct {
+		agent string
+		text  string
+	}{
+		{"author", "@verifier round 1"},
+		{"verifier", "@author round 2"},
+		{"author", "@verifier round 3"},
+		{"verifier", "@author round 4"},
+	}
+	for i, turn := range pingPong {
+		out := execCLI("--home", home, "post", "--swarm", swarmID, "--agent", turn.agent, "--text", turn.text)
+		var pr mcp.PostResult
+		if err := json.Unmarshal([]byte(out), &pr); err != nil {
+			t.Fatalf("unmarshal pingPong %d: %v", i+1, err)
+		}
+		if pr.LoopEscalated {
+			t.Fatalf("did not expect escalation on round %d: %+v", i+1, pr)
+		}
+	}
+
+	// 5th consecutive alternating turn -> non-blocking post + auto-escalated to coordinator with [loop-hint].
+	out5 := execCLI("--home", home, "post", "--swarm", swarmID, "--agent", "author", "--text", "@verifier round 5")
+	var pr5 mcp.PostResult
+	if err := json.Unmarshal([]byte(out5), &pr5); err != nil {
+		t.Fatalf("unmarshal pr5: %v\n%s", err, out5)
+	}
+	if pr5.Status != "posted" || !pr5.LoopEscalated || pr5.LoopReason == "" {
+		t.Fatalf("expected non-blocking loop escalation on round 5, got %+v", pr5)
+	}
+	hasCoordHint := false
+	for _, inst := range pr5.WakeInstructions {
+		if inst.Params["threadId"] == "th-coord" && strings.Contains(inst.Params["message"].(string), "[loop-hint]") {
+			hasCoordHint = true
+		}
+	}
+	if !hasCoordHint {
+		t.Fatalf("expected coordinator [loop-hint] wake instruction, got %+v", pr5.WakeInstructions)
+	}
+}
+
+type stubCLIDriver struct {
+	wakeReqs []driver.WakeRequest
+}
+
+func (s *stubCLIDriver) Name() string { return "cli" }
+func (s *stubCLIDriver) Spawn(_ context.Context, _ driver.SpawnRequest) (driver.SpawnResult, error) {
+	return driver.SpawnResult{}, nil
+}
+func (s *stubCLIDriver) Wake(_ context.Context, req driver.WakeRequest) (driver.WakeResult, error) {
+	s.wakeReqs = append(s.wakeReqs, req)
+	return driver.WakeResult{Delivered: true, SessionID: "sess-nudge-2"}, nil
+}
+func (s *stubCLIDriver) Status(_ context.Context, _ driver.StatusRequest) (driver.StatusResult, error) {
+	return driver.StatusResult{State: "waiting"}, nil
+}
+func (s *stubCLIDriver) Kill(_ context.Context, _ driver.KillRequest) error { return nil }
+
+func TestBoardStallCallbackLogsAndWakesCLITarget(t *testing.T) {
+	home := t.TempDir()
+	st := swarm.NewStore(home, "stall-cli-1")
+	if err := st.Init(swarm.SwarmMeta{Driver: "cli"}, "Stall Test", nil); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if err := st.UpsertMember("worker", &swarm.MemberRecord{
+		Role:      swarm.RoleWorker,
+		Driver:    "cli",
+		SessionID: "sess-1",
+	}); err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+
+	var stderr bytes.Buffer
+	stub := &stubCLIDriver{}
+	cb := buildBoardStallCallback(home, &stderr, stub)
+	cb(context.Background(), board.StallReport{
+		SwarmID:          "stall-cli-1",
+		Stalled:          true,
+		Kind:             board.StallKindUnansweredMention,
+		Target:           "worker",
+		IdleSeconds:      240,
+		HeadSeq:          3,
+		Reason:           "worker did not reply to #3",
+		SuggestedMessage: "@worker please respond to #3",
+	})
+
+	if !strings.Contains(stderr.String(), "[stall] swarm=stall-cli-1") {
+		t.Fatalf("expected stall log on stderr, got: %q", stderr.String())
+	}
+	if len(stub.wakeReqs) != 1 || stub.wakeReqs[0].Name != "worker" || stub.wakeReqs[0].SessionID != "sess-1" {
+		t.Fatalf("expected cli Wake for worker with sess-1, got: %+v", stub.wakeReqs)
+	}
+	mf, err := st.ReadMembers()
+	if err != nil || mf.Members["worker"].SessionID != "sess-nudge-2" {
+		t.Fatalf("expected updated SessionID=sess-nudge-2, got %+v, err=%v", mf.Members["worker"], err)
+	}
 }

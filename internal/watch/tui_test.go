@@ -793,3 +793,53 @@ func TestGovmcBannerTelemetryAndDynamicTabRow(t *testing.T) {
 		t.Fatalf("expected TabRaw after clicking dynamic tabRow, got %d", m.activeTab)
 	}
 }
+
+func TestWatchStallBadgeInFullAndCompactHeaders(t *testing.T) {
+	dataRoot := t.TempDir()
+	seedDemoSwarm(t, dataRoot, "stall-tui-test")
+
+	target, err := ResolveSwarmDir(dataRoot, "stall-tui-test", []string{})
+	if err != nil {
+		t.Fatalf("ResolveSwarmDir: %v", err)
+	}
+	// All members waiting (including coordinator), messages aged 6 minutes -> stalled (coordinator_unread).
+	snap, err := LoadEnrichedSnapshot(context.Background(), target, func(_ context.Context, _ string) (string, string, bool) {
+		return "waiting", "", true
+	})
+	if err != nil {
+		t.Fatalf("LoadEnrichedSnapshot: %v", err)
+	}
+	snap.Members.Members["coordinator"].WakeMode = swarm.WakeMentions
+	now := time.Now().Add(6 * time.Minute)
+
+	// 1. Full banner mode (120x36): shows concise stall badge without shifting tabRow 6.
+	mFull := NewModel(context.Background(), target, snap, Options{Width: 120, Height: 36})
+	mFull.nowFn = func() time.Time { return now }
+	fullView := mFull.View()
+	for _, want := range []string{"⚠ Stalled", "coordinator_unread", "@coordinator"} {
+		if !strings.Contains(fullView, want) {
+			t.Fatalf("full header missing stall indicator %q:\n%s", want, fullView)
+		}
+	}
+	if len(mFull.tabHits) != 5 || mFull.tabHits[0].row != 6 {
+		t.Fatalf("stall badge shifted full header tabRow, got %+v", mFull.tabHits)
+	}
+
+	// 2. Compact header mode (96x22): shows concise stall badge without shifting tabRow 1.
+	mCompact := NewModel(context.Background(), target, snap, Options{Width: 96, Height: 22})
+	mCompact.nowFn = func() time.Time { return now }
+	compactView := mCompact.View()
+	if !strings.Contains(compactView, "⚠ Stalled") || !strings.Contains(compactView, "@coordinator") {
+		t.Fatalf("compact header missing stall badge:\n%s", compactView)
+	}
+	if len(mCompact.tabHits) != 5 || mCompact.tabHits[0].row != 1 {
+		t.Fatalf("stall badge shifted compact header tabRow, got %+v", mCompact.tabHits)
+	}
+
+	// 3. Replay mode hides the live stall badge.
+	mFull.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'r'}})
+	replayView := mFull.View()
+	if strings.Contains(replayView, "⚠ Stalled") {
+		t.Fatalf("expected replay mode to hide live stall badge:\n%s", replayView)
+	}
+}

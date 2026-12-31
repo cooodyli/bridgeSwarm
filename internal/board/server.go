@@ -29,13 +29,29 @@ type Config struct {
 	GraphTab *bool
 	// RawTab enables the Raw tab (default true).
 	RawTab *bool
+	// StallIdleThreshold is the idle duration after the latest non-control board
+	// message before a swarm is classified as stalled (default 3m).
+	StallIdleThreshold time.Duration
+	// StallCheckInterval enables the optional background stall watcher during
+	// ListenAndServe when > 0 (default 0 = passive/on-demand only).
+	StallCheckInterval time.Duration
+	// StallCooldown is the minimum duration between repeated stall notifications
+	// for the same unchanged stall signature (default 10m).
+	StallCooldown time.Duration
+	// StallMaxNudges is the maximum number of notifications per unchanged stall
+	// signature before backing off completely (default 3).
+	StallMaxNudges int
+	// OnStall is an optional callback invoked by the background stall watcher
+	// whenever a stall passes backoff/dedup checks.
+	OnStall func(ctx context.Context, report StallReport)
 }
 
 // Server is the unified Hive Board HTTP server.
 type Server struct {
-	cfg    Config
-	assets map[string]cachedAsset
-	mux    *http.ServeMux
+	cfg           Config
+	assets        map[string]cachedAsset
+	mux           *http.ServeMux
+	stallDetector *StallDetector
 }
 
 // NewServer creates a new Board HTTP server with the given config.
@@ -47,6 +63,11 @@ func NewServer(cfg Config) *Server {
 		cfg:    cfg,
 		assets: loadStaticAssets(),
 		mux:    http.NewServeMux(),
+		stallDetector: NewStallDetector(StallDetectorConfig{
+			IdleThreshold: cfg.StallIdleThreshold,
+			Cooldown:      cfg.StallCooldown,
+			MaxNudges:     cfg.StallMaxNudges,
+		}),
 	}
 	s.registerRoutes()
 	return s
@@ -78,6 +99,7 @@ func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/preload.js", s.handlePreload)
 	s.mux.HandleFunc("/api/swarms", s.handleSwarms)
 	s.mux.HandleFunc("/api/swarm", s.handleSwarm)
+	s.mux.HandleFunc("/api/swarm/stall", s.handleSwarmStall)
 	s.mux.HandleFunc("/api/swarm/raw", s.handleSwarmRaw)
 	s.mux.HandleFunc("/api/swarm/messages", s.handleSwarmMessages)
 	s.mux.HandleFunc("/", s.handleStatic)
@@ -102,6 +124,12 @@ func (s *Server) Handler() http.Handler {
 // ListenAndServe starts the HTTP server on cfg.Addr and blocks until ctx is
 // canceled or the server returns an unexpected error.
 func (s *Server) ListenAndServe(ctx context.Context) error {
+	if s.cfg.StallCheckInterval > 0 {
+		watchCtx, watchCancel := context.WithCancel(ctx)
+		defer watchCancel()
+		s.StartStallWatcher(watchCtx, s.cfg.StallCheckInterval, s.cfg.OnStall)
+	}
+
 	httpSrv := &http.Server{
 		Addr:              s.cfg.Addr,
 		Handler:           s.Handler(),
@@ -220,6 +248,38 @@ func (s *Server) handleSwarm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) handleSwarmStall(w http.ResponseWriter, r *http.Request) {
+	convID := r.URL.Query().Get("conversationId")
+	if !isValidSwarmID(convID) {
+		var cid *string
+		if convID != "" {
+			cid = &convID
+		}
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error":          "swarm not found",
+			"conversationId": cid,
+			"stalled":        false,
+		})
+		return
+	}
+
+	loc, _, found := s.ResolveSwarm(convID)
+	if !found {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error":          "swarm not found",
+			"conversationId": convID,
+			"stalled":        false,
+		})
+		return
+	}
+
+	swarmSnap := s.buildEnrichedSwarmSnapshot(r.Context(), loc)
+	report := AnalyzeStall(swarmSnap, StallOptions{
+		IdleThreshold: s.stallIdleThreshold(),
+	})
+	writeJSON(w, http.StatusOK, report)
 }
 
 func (s *Server) handleSwarmRaw(w http.ResponseWriter, r *http.Request) {

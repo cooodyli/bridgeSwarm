@@ -35,6 +35,7 @@ type SpawnRequest struct {
 type SpawnResult struct {
 	WorkerID     string         `json:"worker_id,omitempty"`
 	ThreadID     string         `json:"thread_id,omitempty"`
+	SessionID    string         `json:"session_id,omitempty"`
 	PID          int            `json:"pid,omitempty"`
 	WorktreePath string         `json:"worktree_path,omitempty"`
 	Branch       string         `json:"branch,omitempty"`
@@ -45,17 +46,19 @@ type SpawnResult struct {
 
 // WakeRequest describes a message or nudge to deliver to a worker.
 type WakeRequest struct {
-	SwarmID  string
-	Name     string
-	ThreadID string
-	Message  string
-	Seq      int
-	Sender   string
+	SwarmID   string
+	Name      string
+	ThreadID  string
+	SessionID string
+	Message   string
+	Seq       int
+	Sender    string
 }
 
 // WakeResult describes how the wake was delivered (or the tool instruction to run).
 type WakeResult struct {
 	Delivered   bool         `json:"delivered"`
+	SessionID   string       `json:"session_id,omitempty"`
 	Instruction *Instruction `json:"instruction,omitempty"`
 }
 

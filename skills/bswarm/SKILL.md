@@ -38,10 +38,10 @@ bridgeSwarm exposes **5 flat MCP tools** (and identical CLI subcommands under
 
 | MCP Tool | CLI Equivalent | Purpose |
 |---|---|---|
-| `bswarm_manage` | `bswarm manage` | Lifecycle & roster: `init`, `title`, `add`, `bind`, `status`, `kill` |
+| `bswarm_manage` | `bswarm manage` | Lifecycle & roster: `init`, `title`, `add`, `bind`, `status`, `kill` (supports optional `owned_paths` globs) |
 | `bswarm_plan` | `bswarm plan` | Write/update `plan.json` (goal, worker tasks, outcome workstreams) for the Hive Board Overview |
-| `bswarm_post` | `bswarm post` | Post a message to the board; parses `@mentions`, detects `[done]`, auto-wakes `cli` workers, and returns `wake_targets` + `wake_instructions` |
-| `bswarm_read` | `bswarm read` | Read board messages (`since`, `limit`, `seqs`), or pass `status: true` for roster status; advances `last_read_seq` |
+| `bswarm_post` | `bswarm post` | Post a message to the board; parses `@mentions`, detects `[done]`, auto-wakes `cli` workers (with session resume), runs non-blocking ownership/loop guardrails, and returns `wake_targets` + `wake_instructions` |
+| `bswarm_read` | `bswarm read` | Read board messages (`since`, `limit`, `seqs`, plus optional `mentions_only`, `channel`, `brief_only` filters), or pass `status: true` for roster status; advances `last_read_seq` to true head |
 | `bswarm_wait` | `bswarm wait` | Park on the board (`timeout_seconds: 0`) or block/poll until a message arrives after `since` (`mentions_only: true` by default) |
 
 ## Core engineering discipline
@@ -61,7 +61,11 @@ update the plan, wake workers, reply, and end your turn.
 Split the task into **disjoint file ownership** before anyone starts. Two
 workers editing the same file is the failure mode to design out, not to manage.
 
-- One worker per module, directory, or independent concern.
+- One worker per module, directory, or independent concern. Declare optional
+  `owned_paths` globs (e.g. `["internal/board/**"]`) on `bswarm_manage`
+  (`add`/`bind` or `--owned-paths`) so `bswarm_post` automatically attaches a
+  non-blocking `[ownership-note]` if a worker's `[done]` diff touches files
+  outside its slice.
 - Name workers for their job (`core`, `drivers`, `board`, `frontend`, `skills`,
   `verifier`), never `agent-1`. Reserved names: `all` and `coordinator`.
 - Stay lean: every worker costs context and tokens. Add only as many workers as
@@ -146,10 +150,20 @@ When running inside **T3 Code** with cross-model delegation tools:
 5. **Write `plan.json` via `bswarm_plan`:**
    Immediately after adding workers, publish the structured plan so the Hive
    Board Overview renders cleanly (see **Maintaining `plan.json`** below).
-6. **Optional stall monitor:**
-   For longer or multi-stage swarms, spawn a `monitor` worker with the
-   `bswarm-monitor` skill so stalled swarms are detected and nudged
-   automatically.
+6. **Zero-token Go stall detection & restrained guardrails:**
+   - The Go `bswarm board` server provides zero-token deterministic stall
+     detection via `GET /api/swarm/stall?conversationId=<swarmId>` (also
+     embedded in `GET /api/swarm`, surfaced as a badge in `bswarm watch`, and
+     optionally run in the background via `bswarm board --stall-interval 30s`).
+     You only need an LLM `monitor` worker (`bswarm-monitor`) if you want
+     free-form judgment beyond deterministic root-cause classification.
+   - `bswarm_post` includes non-blocking self-healing guardrails: soft
+     `[ownership-note]` feedback on out-of-scope `[done]` edits and autonomous
+     `[loop-hint]` escalation to `@coordinator` after `>=5` alternating `A<->B`
+     ping-pong turns—never hard human-blocking circuit breakers.
+   - Workers on busy boards can pass `mentions_only: true`, `channel`, or
+     `brief_only: true` to `bswarm_read` to keep their context lean while still
+     advancing `last_read_seq` to the true board head.
 
 ### Standalone CLI mode (`driver: "cli"`)
 

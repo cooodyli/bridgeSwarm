@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type stubLiveStatus struct {
@@ -329,5 +330,82 @@ func TestPreloadAndStaticAssets(t *testing.T) {
 		if w304.Code != http.StatusNotModified {
 			t.Fatalf("GET %s with If-None-Match status = %d, want 304", tc.path, w304.Code)
 		}
+	}
+}
+
+func TestSwarmStallEndpointAndSnapshotField(t *testing.T) {
+	bridgeRoot := t.TempDir()
+	oldTime := time.Now().Add(-8 * time.Minute).UTC().Format(time.RFC3339)
+	writeTestSwarm(t, bridgeRoot, "stall-http-1", "Stall HTTP Test",
+		`{"title":"Stall HTTP Test","members":{"coordinator":{"t3_thread_id":"stall-http-1","role":"coordinator","wake_mode":"mentions","last_read_seq":1},"worker-a":{"t3_thread_id":"th-wa","role":"worker","wake_mode":"mentions","last_read_seq":2}}}`,
+		`{"seq":1,"agent":"coordinator","text":"@worker-a run job","time":"`+oldTime+`"}`+"\n"+
+			`{"seq":2,"agent":"worker-a","text":"@coordinator [done] job finished","time":"`+oldTime+`"}`+"\n",
+		"",
+	)
+
+	live := &stubLiveStatus{statuses: map[string]MemberLiveStatus{}}
+	srv := NewServer(Config{
+		BridgeSwarmRoot:    bridgeRoot,
+		AGYBrainRoots:      []string{},
+		LiveStatus:         live,
+		StallIdleThreshold: 3 * time.Minute,
+	})
+	h := srv.Handler()
+
+	// 1. GET /api/swarm/stall returns structured StallReport JSON.
+	req := httptest.NewRequest(http.MethodGet, "/api/swarm/stall?conversationId=stall-http-1", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/api/swarm/stall status = %d, want 200", rec.Code)
+	}
+	var report StallReport
+	if err := json.Unmarshal(rec.Body.Bytes(), &report); err != nil {
+		t.Fatalf("unmarshal /api/swarm/stall: %v", err)
+	}
+	if !report.Stalled || report.Kind != StallKindCoordinatorUnread || report.Target != "coordinator" || report.HeadSeq != 2 {
+		t.Fatalf("unexpected stall report: %+v", report)
+	}
+	if report.IdleSeconds < 400 || report.Reason == "" || report.SuggestedMessage == "" {
+		t.Fatalf("expected populated idle_seconds/reason/suggested_message, got %+v", report)
+	}
+
+	// 2. GET /api/swarm includes optional stall field computed on-demand.
+	snapReq := httptest.NewRequest(http.MethodGet, "/api/swarm?conversationId=stall-http-1", nil)
+	snapRec := httptest.NewRecorder()
+	h.ServeHTTP(snapRec, snapReq)
+	if snapRec.Code != http.StatusOK {
+		t.Fatalf("/api/swarm status = %d, want 200", snapRec.Code)
+	}
+	var snap SwarmSnapshot
+	if err := json.Unmarshal(snapRec.Body.Bytes(), &snap); err != nil {
+		t.Fatalf("unmarshal /api/swarm: %v", err)
+	}
+	if snap.Stall == nil || !snap.Stall.Stalled || snap.Stall.Kind != StallKindCoordinatorUnread {
+		t.Fatalf("expected stall field on /api/swarm response, got %+v", snap.Stall)
+	}
+
+	// 3. When LiveStatusProvider reports worker-a as working, stall clears immediately.
+	live.statuses["th-wa"] = MemberLiveStatus{Status: "working", Activity: "Running tests"}
+	reqActive := httptest.NewRequest(http.MethodGet, "/api/swarm/stall?conversationId=stall-http-1", nil)
+	recActive := httptest.NewRecorder()
+	h.ServeHTTP(recActive, reqActive)
+	if recActive.Code != http.StatusOK {
+		t.Fatalf("/api/swarm/stall (active) status = %d, want 200", recActive.Code)
+	}
+	var activeReport StallReport
+	if err := json.Unmarshal(recActive.Body.Bytes(), &activeReport); err != nil {
+		t.Fatalf("unmarshal active stall report: %v", err)
+	}
+	if activeReport.Stalled {
+		t.Fatalf("expected stalled=false when LiveStatusProvider reports working, got %+v", activeReport)
+	}
+
+	// 4. Unknown swarm returns 404.
+	req404 := httptest.NewRequest(http.MethodGet, "/api/swarm/stall?conversationId=nonexistent-swarm", nil)
+	rec404 := httptest.NewRecorder()
+	h.ServeHTTP(rec404, req404)
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("/api/swarm/stall unknown status = %d, want 404", rec404.Code)
 	}
 }

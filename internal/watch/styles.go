@@ -98,6 +98,10 @@ var (
 				Bold(true).
 				Foreground(colorPaused)
 
+	styleStallBadge = lipgloss.NewStyle().
+			Bold(true).
+			Foreground(colorPaused)
+
 	styleDoneBadge = lipgloss.NewStyle().
 			Bold(true).
 			Foreground(colorDone)

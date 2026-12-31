@@ -117,14 +117,14 @@ data directory (useful for isolated tests and CI).
 | Subcommand | Description |
 |---|---|
 | `bswarm mcp` | Run the JSON-RPC 2.0 MCP server over `stdin`/`stdout` |
-| `bswarm board [--port 19388]` | Start the unified Hive Board HTTP server with dual-source discovery |
-| `bswarm watch <swarmId>` | Live terminal view of roster status, progress, and board stream |
+| `bswarm board [--port 19388] [--stall-interval 30s] [--stall-idle 3m]` | Start the unified Hive Board HTTP server with dual-source discovery and optional zero-token Go stall watcher |
+| `bswarm watch <swarmId>` | Live terminal view of roster status, progress, stall badge, and board stream |
 | `bswarm install` | Install Hive Board daemon, `bswarm` / `bswarm-monitor` skills, and MCP config |
 | `bswarm uninstall` | Stop and remove the installed daemon and skills |
-| `bswarm manage` | Manage swarm lifecycle (`init`, `title`, `add`, `bind`, `status`, `kill`); with `--driver cli`, `add` auto-spawns `codex`/`claude`/`gemini` (+ optional `git worktree`) and `kill` cleans up |
+| `bswarm manage` | Manage swarm lifecycle (`init`, `title`, `add`, `bind`, `status`, `kill`, `--owned-paths`); with `--driver cli`, `add` auto-spawns `codex`/`claude`/`gemini` (+ optional `git worktree`) with session resume on follow-up wakes and `kill` cleans up |
 | `bswarm plan` | Write or update `plan.json` for a swarm |
-| `bswarm post` | Post a message to `board.jsonl`, auto-wake `cli` workers on `@mention`, and print resolved `wake_targets` + `wake_instructions` |
-| `bswarm read` | Read board messages (`since`, `limit`, `seqs`) |
+| `bswarm post` | Post a message to `board.jsonl`, auto-wake `cli` workers on `@mention` (resuming persisted sessions when available), run non-blocking ownership/loop guardrails, and print resolved `wake_targets` + `wake_instructions` |
+| `bswarm read` | Read board messages (`since`, `limit`, `seqs`, `--mentions-only`, `--channel`, `--brief-only`) |
 | `bswarm wait` | Block until a matching board message arrives |
 | `bswarm version` | Print `bswarm` version and build metadata |
 
@@ -135,10 +135,10 @@ tools:
 
 | MCP Tool | Purpose |
 |---|---|
-| `bswarm_manage` | `init`, `title`, `add`, `bind`, `status`, `kill` — manage swarm metadata (`workdir`, `driver`, `title`) and worker roster. `add` auto-spawns `cli` workers (+ worktree) or returns a `delegate_task` `instruction` for `t3`; `bind` attaches `t3_thread_id`, `workspace`, `model`, or `pid` to an existing member without recreating its brief |
+| `bswarm_manage` | `init`, `title`, `add`, `bind`, `status`, `kill` — manage swarm metadata (`workdir`, `driver`, `title`) and worker roster (including optional `owned_paths` globs and persisted `session_id`). `add` auto-spawns `cli` workers (+ worktree) or returns a `delegate_task` `instruction` for `t3`; `bind` attaches `t3_thread_id`, `workspace`, `model`, `owned_paths`, or `pid` to an existing member without recreating its brief |
 | `bswarm_plan` | Read (`action: "get"`) or update (`action: "set"`) `plan.json` (`goal`, `tasks`, `threads`) shown in the Hive Board Overview |
-| `bswarm_post` | Append a message to `board.jsonl`; parses `@mentions` / `[done]`, auto-wakes `cli` workers for follow-up turns, and returns `wake_targets` + `t3_thread_send` `wake_instructions` for T3 |
-| `bswarm_read` | Fetch board messages by `since`, `limit`, or `seqs` (or roster snapshot with `status: true`), updating the caller's `last_read_seq` cursor |
+| `bswarm_post` | Append a message to `board.jsonl`; parses `@mentions` / `[done]`, auto-wakes `cli` workers (with session resume), applies restrained non-blocking guardrails (`[ownership-note]` on `[done]` out-of-scope edits + `[loop-hint]` auto-escalation to `@coordinator` on `>=5` ping-pong turns), and returns `wake_targets` + `t3_thread_send` `wake_instructions` for T3 |
+| `bswarm_read` | Fetch board messages by `since`, `limit`, or `seqs` with optional context-scope filters (`mentions_only`, `channel`, `brief_only`) or roster snapshot (`status: true`), advancing `last_read_seq` to the true board head |
 | `bswarm_wait` | Park on the board (`timeout_seconds: 0`) or wait/poll for new messages after `since` (`mentions_only: true` by default) |
 
 ### Hive Board HTTP Endpoints
@@ -151,9 +151,35 @@ When `bswarm board` is running (default `http://127.0.0.1:19388`):
 - `GET /api/swarms` — Dual-source list of all bridgeSwarm + AGY swarms with live
   status
 - `GET /api/swarm?conversationId=<swarmId>` — Full swarm state, members, plan,
-  mention graph, and progress
+  mention graph, progress, and on-demand `stall` report
+- `GET /api/swarm/stall?conversationId=<swarmId>` — Zero-token deterministic
+  stall report (`stalled`, `kind`, `target`, `idle_seconds`, `head_seq`,
+  `reason`, `suggested_message`)
 - `GET /api/swarm/raw?conversationId=<swarmId>` — Raw board/plan/member payloads
 - `GET /health` — Health check endpoint
+
+### Reliability & Efficiency Capabilities
+
+- **CLI Session Resume (`cli` driver):** Persists per-worker session IDs (in
+  `members.json` and atomic sidecar files) and resumes follow-up wake turns via
+  `claude --resume`, `codex exec resume`, or `gemini --resume` to preserve
+  prompt caches, falling back cleanly to a fresh turn if resume fails.
+- **Zero-Token Go Stall Detection:** `GET /api/swarm/stall` (and the `stall`
+  field on `GET /api/swarm`, plus the `bswarm watch` header badge) classifies
+  idle swarms deterministically (`unaddressed_result`, `unanswered_mention`,
+  `coordinator_unread`, `idle_swarm`) with zero LLM cost. Pass
+  `bswarm board --stall-interval 30s --stall-idle 3m` to enable optional
+  background watching with restrained backoff (10m cooldown, max 3 nudges per
+  unchanged stall, immediate reset on new messages).
+- **Scoped Board Reads:** Pass `mentions_only`, `channel`, or `brief_only` to
+  `bswarm_read` / `bswarm read` to trim worker context while advancing
+  `last_read_seq` to the true board head.
+- **Restrained Self-Healing Guardrails (Non-Blocking):** Declare `owned_paths`
+  on `bswarm_manage` (`add`/`bind` or `--owned-paths`) for soft
+  `[ownership-note]` feedback when a worker's `[done]` diff touches out-of-scope
+  files; `bswarm_post` also detects `>=5` alternating `A<->B` ping-pong turns
+  and autonomously nudges `@coordinator` with `[loop-hint]`—no hard
+  human-blocking circuit breakers.
 
 ## Optional T3 Frontend Integration (`@bridgeswarm/t3-frontend`)
 

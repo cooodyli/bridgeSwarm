@@ -490,6 +490,7 @@ type SwarmSnapshot struct {
 	AllowedFiles    map[string]string     `json:"allowedFiles"`
 	URLHosts        []string              `json:"urlHosts"`
 	SystemAttention []SystemAttentionItem `json:"systemAttention"`
+	Stall           *StallReport          `json:"stall,omitempty"`
 	Raw             *RawFiles             `json:"raw,omitempty"`
 }
 
@@ -802,6 +803,9 @@ func (s *Server) buildSnapshot(ctx context.Context, loc SwarmLocation, convID, v
 		}
 	}
 
+	// Compute on-demand deterministic stall report (zero side effects).
+	stallReport := s.analyzeSnapshotStall(loc, roster, planRaw, rawMsgs, members, head)
+
 	// RosterKey & ETag.
 	rosterKeyHash := sha256.New()
 	for _, n := range names {
@@ -821,6 +825,11 @@ func (s *Server) buildSnapshot(ctx context.Context, loc SwarmLocation, convID, v
 	_, _ = etagHash.Write([]byte(rawViewJSON))
 	for _, m := range members {
 		_, _ = etagHash.Write([]byte("|" + m.Name + ":" + m.Status + ":" + m.Activity))
+	}
+	if stallReport.Stalled {
+		_, _ = etagHash.Write([]byte("|stall:1:" + string(stallReport.Kind) + ":" + stallReport.Target))
+	} else {
+		_, _ = etagHash.Write([]byte("|stall:0"))
 	}
 	etag := hex.EncodeToString(etagHash.Sum(nil))[:32]
 
@@ -858,6 +867,7 @@ func (s *Server) buildSnapshot(ctx context.Context, loc SwarmLocation, convID, v
 		AllowedFiles:    map[string]string{},
 		URLHosts:        []string{"docs.google.com"},
 		SystemAttention: []SystemAttentionItem{},
+		Stall:           &stallReport,
 	}
 	if includeRaw {
 		snap.Raw = &RawFiles{

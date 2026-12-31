@@ -188,6 +188,8 @@ func cmdBoard(ctx context.Context, args []string, globalHome string, stdout, std
 	port := fs.Int("port", 0, "HTTP listen port on 127.0.0.1 (overrides --addr when > 0)")
 	home := fs.String("home", "", "override data root (default BSWARM_HOME or ~/.bridgeswarm)")
 	t3DB := fs.String("t3-db", "", "path to T3 statev2.sqlite (default ~/.t3/userdata/statev2.sqlite)")
+	stallInterval := fs.Duration("stall-interval", 0, "optional background stall check interval (0 disables background polling, e.g. 30s)")
+	stallIdle := fs.Duration("stall-idle", board.DefaultStallIdleThreshold, "idle duration before classifying a swarm as stalled")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -201,13 +203,79 @@ func cmdBoard(ctx context.Context, args []string, globalHome string, stdout, std
 	reader := t3driver.NewSQLiteReader(*t3DB)
 	defer reader.Close()
 
+	var onStall func(context.Context, board.StallReport)
+	if *stallInterval > 0 {
+		cliDrv := clidriver.NewDriver(clidriver.Config{
+			WorktreeBase: filepath.Join(dataRoot, "worktrees"),
+			LogDir:       filepath.Join(dataRoot, "logs"),
+		})
+		onStall = buildBoardStallCallback(dataRoot, stderr, cliDrv)
+	}
+
 	srv := board.NewServer(board.Config{
-		Addr:            listenAddr,
-		BridgeSwarmRoot: filepath.Join(dataRoot, "swarms"),
-		LiveStatus:      &t3LiveStatusAdapter{reader: reader},
+		Addr:               listenAddr,
+		BridgeSwarmRoot:    filepath.Join(dataRoot, "swarms"),
+		LiveStatus:         &t3LiveStatusAdapter{reader: reader},
+		StallCheckInterval: *stallInterval,
+		StallIdleThreshold: *stallIdle,
+		OnStall:            onStall,
 	})
 	fmt.Fprintf(stdout, "bswarm board listening on http://%s\n", listenAddr)
 	return srv.ListenAndServe(ctx)
+}
+
+func buildBoardStallCallback(dataRoot string, stderr io.Writer, cliDrv driver.Driver) func(context.Context, board.StallReport) {
+	return func(ctx context.Context, report board.StallReport) {
+		if stderr != nil {
+			fmt.Fprintf(stderr, "[stall] swarm=%s kind=%s target=@%s idle=%ds head=#%d: %s\n",
+				report.SwarmID, report.Kind, report.Target, report.IdleSeconds, report.HeadSeq, report.Reason)
+		}
+		if cliDrv == nil || report.SwarmID == "" || report.Target == "" {
+			return
+		}
+		st := swarm.NewStore(dataRoot, report.SwarmID)
+		if !st.Exists() {
+			return
+		}
+		meta, err := st.ReadMeta()
+		if err != nil {
+			return
+		}
+		mf, err := st.ReadMembers()
+		if err != nil {
+			return
+		}
+		rec, ok := mf.Members[report.Target]
+		if !ok || rec == nil || rec.Killed {
+			return
+		}
+		effDriver := strings.ToLower(strings.TrimSpace(rec.Driver))
+		if effDriver == "" {
+			effDriver = strings.ToLower(strings.TrimSpace(meta.Driver))
+		}
+		if effDriver != "cli" {
+			return
+		}
+		msg := strings.TrimSpace(report.SuggestedMessage)
+		if msg == "" {
+			msg = fmt.Sprintf("@%s [stall-nudge] %s", report.Target, report.Reason)
+		}
+		wakeRes, wakeErr := cliDrv.Wake(ctx, driver.WakeRequest{
+			SwarmID:   report.SwarmID,
+			Name:      report.Target,
+			ThreadID:  rec.EffectiveThreadID(),
+			SessionID: rec.SessionID,
+			Message:   msg,
+			Seq:       report.HeadSeq,
+			Sender:    "monitor",
+		})
+		if wakeErr == nil && wakeRes.SessionID != "" && wakeRes.SessionID != rec.SessionID {
+			_ = st.UpdateMember(report.Target, func(m *swarm.MemberRecord) error {
+				m.SessionID = wakeRes.SessionID
+				return nil
+			})
+		}
+	}
 }
 
 func cmdWatch(ctx context.Context, args []string, globalHome string, stdout, stderr io.Writer) error {
@@ -304,6 +372,22 @@ func cmdUninstall(args []string, stdout, stderr io.Writer) error {
 	return printJSON(stdout, res)
 }
 
+type stringListFlag []string
+
+func (s *stringListFlag) String() string {
+	return strings.Join(*s, ",")
+}
+
+func (s *stringListFlag) Set(val string) error {
+	for _, part := range strings.Split(val, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			*s = append(*s, part)
+		}
+	}
+	return nil
+}
+
 func cmdManage(ctx context.Context, args []string, globalHome string, stdout, stderr io.Writer, overrides map[string]driver.Driver) error {
 	fs := flag.NewFlagSet("manage", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -322,6 +406,8 @@ func cmdManage(ctx context.Context, args []string, globalHome string, stdout, st
 	t3ThreadID := fs.String("t3-thread-id", "", "T3 thread ID")
 	workspace := fs.String("workspace", "", "workspace mode or path")
 	workspaceMode := fs.String("workspace-mode", "", "workspace mode (inherit, share, branch)")
+	var ownedPaths stringListFlag
+	fs.Var(&ownedPaths, "owned-paths", "owned file/directory paths or globs (comma-separated or repeatable)")
 	branch := fs.String("branch", "", "optional git branch name for worktree")
 	pid := fs.Int("pid", 0, "optional worker process PID")
 	drv := fs.String("driver", "", "driver (t3, cli)")
@@ -363,6 +449,7 @@ func cmdManage(ctx context.Context, args []string, globalHome string, stdout, st
 		T3ThreadID:    *t3ThreadID,
 		Workspace:     wsPath,
 		WorkspaceMode: wsMode,
+		OwnedPaths:    []string(ownedPaths),
 		Branch:        *branch,
 		PID:           *pid,
 		Driver:        *drv,
@@ -484,6 +571,9 @@ func cmdRead(ctx context.Context, args []string, globalHome string, stdout, stde
 	limit := fs.Int("limit", 20, "max messages to return")
 	seqsCSV := fs.String("seqs", "", "comma-separated sequence numbers")
 	status := fs.Bool("status", false, "return roster status instead of messages")
+	mentionsOnly := fs.Bool("mentions-only", false, "return only messages mentioning agent (or @all) or sent by agent")
+	channel := fs.String("channel", "", "filter messages by channel (empty message channel treated as 'main')")
+	briefOnly := fs.Bool("brief-only", false, "return only messages with kind == 'brief'")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -508,12 +598,15 @@ func cmdRead(ctx context.Context, args []string, globalHome string, stdout, stde
 	defer cleanup()
 
 	res, err := h.HandleRead(ctx, mcp.ReadArgs{
-		SwarmID: firstNonEmpty(*swarmID, *swarmIDAlias),
-		Agent:   *agent,
-		Since:   *since,
-		Limit:   *limit,
-		Seqs:    seqs,
-		Status:  *status,
+		SwarmID:      firstNonEmpty(*swarmID, *swarmIDAlias),
+		Agent:        *agent,
+		Since:        *since,
+		Limit:        *limit,
+		Seqs:         seqs,
+		Status:       *status,
+		MentionsOnly: *mentionsOnly,
+		Channel:      *channel,
+		BriefOnly:    *briefOnly,
 	})
 	if err != nil {
 		return err

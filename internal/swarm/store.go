@@ -573,11 +573,65 @@ func (s *Store) AppendMessage(msg BoardMessage) (BoardMessage, error) {
 	return written, err
 }
 
+// ReadFilter specifies optional scope filters for reading board messages.
+type ReadFilter struct {
+	Agent        string
+	MentionsOnly bool
+	Channel      string
+	BriefOnly    bool
+}
+
+func (f ReadFilter) active() bool {
+	return (f.MentionsOnly && strings.TrimSpace(f.Agent) != "") ||
+		strings.TrimSpace(f.Channel) != "" ||
+		f.BriefOnly
+}
+
+func (f ReadFilter) matches(m BoardMessage) bool {
+	if f.BriefOnly && m.Kind != "brief" {
+		return false
+	}
+	if ch := strings.TrimSpace(f.Channel); ch != "" {
+		msgCh := strings.TrimSpace(m.Channel)
+		if msgCh == "" {
+			msgCh = "main"
+		}
+		if !strings.EqualFold(msgCh, ch) {
+			return false
+		}
+	}
+	if f.MentionsOnly && strings.TrimSpace(f.Agent) != "" {
+		if m.Control != nil {
+			return false
+		}
+		agent := strings.TrimSpace(f.Agent)
+		if !strings.EqualFold(m.Agent, agent) && !m.All && !MentionsMember(m.Text, agent) {
+			found := false
+			for _, mention := range m.Mentions {
+				if strings.EqualFold(mention, agent) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ReadMessages reads messages from board.jsonl.
 // - If seqs is non-empty, returns only messages matching those seq numbers (ignoring since/limit).
 // - If since > 0, returns the oldest messages with seq > since (up to limit if limit > 0).
 // - If since == 0, returns the most recent limit messages (or all if limit <= 0).
 func (s *Store) ReadMessages(since int, limit int, seqs []int) ([]BoardMessage, int, error) {
+	return s.ReadMessagesFiltered(since, limit, seqs, ReadFilter{})
+}
+
+// ReadMessagesFiltered reads messages from board.jsonl with optional context scope filtering.
+// The returned head is always the true board head seq across all messages.
+func (s *Store) ReadMessagesFiltered(since int, limit int, seqs []int, filter ReadFilter) ([]BoardMessage, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -586,6 +640,8 @@ func (s *Store) ReadMessages(since int, limit int, seqs []int) ([]BoardMessage, 
 		return nil, 0, err
 	}
 
+	applyFilter := filter.active()
+
 	if len(seqs) > 0 {
 		want := make(map[int]struct{}, len(seqs))
 		for _, q := range seqs {
@@ -593,9 +649,13 @@ func (s *Store) ReadMessages(since int, limit int, seqs []int) ([]BoardMessage, 
 		}
 		var out []BoardMessage
 		for _, m := range all {
-			if _, ok := want[m.Seq]; ok {
-				out = append(out, m)
+			if _, ok := want[m.Seq]; !ok {
+				continue
 			}
+			if applyFilter && !filter.matches(m) {
+				continue
+			}
+			out = append(out, m)
 		}
 		return out, head, nil
 	}
@@ -603,20 +663,35 @@ func (s *Store) ReadMessages(since int, limit int, seqs []int) ([]BoardMessage, 
 	if since > 0 {
 		var out []BoardMessage
 		for _, m := range all {
-			if m.Seq > since {
-				out = append(out, m)
-				if limit > 0 && len(out) >= limit {
-					break
-				}
+			if m.Seq <= since {
+				continue
+			}
+			if applyFilter && !filter.matches(m) {
+				continue
+			}
+			out = append(out, m)
+			if limit > 0 && len(out) >= limit {
+				break
 			}
 		}
 		return out, head, nil
 	}
 
-	if limit > 0 && len(all) > limit {
-		return all[len(all)-limit:], head, nil
+	var filtered []BoardMessage
+	if applyFilter {
+		for _, m := range all {
+			if filter.matches(m) {
+				filtered = append(filtered, m)
+			}
+		}
+	} else {
+		filtered = all
 	}
-	return all, head, nil
+
+	if limit > 0 && len(filtered) > limit {
+		return filtered[len(filtered)-limit:], head, nil
+	}
+	return filtered, head, nil
 }
 
 // HeadSeq returns the highest seq currently in board.jsonl (0 if empty).

@@ -34,31 +34,34 @@ type ManageArgs struct {
 	Brief         string `json:"brief,omitempty"`
 	ThreadID      string `json:"thread_id,omitempty"`
 	T3ThreadID    string `json:"t3_thread_id,omitempty"`
-	Workspace     string `json:"workspace,omitempty"`
-	WorkspaceMode string `json:"workspace_mode,omitempty"`
-	Branch        string `json:"branch,omitempty"`
-	Driver        string `json:"driver,omitempty"`
-	Workdir       string `json:"workdir,omitempty"`
-	PID           int    `json:"pid,omitempty"`
-	Agent         string `json:"agent,omitempty"`
+	Workspace     string   `json:"workspace,omitempty"`
+	WorkspaceMode string   `json:"workspace_mode,omitempty"`
+	OwnedPaths    []string `json:"owned_paths,omitempty"`
+	Branch        string   `json:"branch,omitempty"`
+	Driver        string   `json:"driver,omitempty"`
+	Workdir       string   `json:"workdir,omitempty"`
+	PID           int      `json:"pid,omitempty"`
+	Agent         string   `json:"agent,omitempty"`
 }
 
 // MemberStatusView is a concise member summary returned by status queries.
 type MemberStatusView struct {
-	Name          string `json:"name"`
-	Role          string `json:"role"`
-	Status        string `json:"status"`
-	WakeMode      string `json:"wake_mode,omitempty"`
-	Model         string `json:"model,omitempty"`
-	ThreadID      string `json:"thread_id,omitempty"`
-	Workspace     string `json:"workspace,omitempty"`
-	WorkspaceMode string `json:"workspace_mode,omitempty"`
-	Driver        string `json:"driver,omitempty"`
-	PID           int    `json:"pid,omitempty"`
-	LastReadSeq   int    `json:"last_read_seq"`
-	WaitSince     int    `json:"wait_since,omitempty"`
-	Killed        bool   `json:"killed"`
-	Activity      string `json:"activity,omitempty"`
+	Name          string   `json:"name"`
+	Role          string   `json:"role"`
+	Status        string   `json:"status"`
+	WakeMode      string   `json:"wake_mode,omitempty"`
+	Model         string   `json:"model,omitempty"`
+	ThreadID      string   `json:"thread_id,omitempty"`
+	SessionID     string   `json:"session_id,omitempty"`
+	Workspace     string   `json:"workspace,omitempty"`
+	WorkspaceMode string   `json:"workspace_mode,omitempty"`
+	OwnedPaths    []string `json:"owned_paths,omitempty"`
+	Driver        string   `json:"driver,omitempty"`
+	PID           int      `json:"pid,omitempty"`
+	LastReadSeq   int      `json:"last_read_seq"`
+	WaitSince     int      `json:"wait_since,omitempty"`
+	Killed        bool     `json:"killed"`
+	Activity      string   `json:"activity,omitempty"`
 }
 
 // ManageResult is returned by HandleManage.
@@ -70,6 +73,7 @@ type ManageResult struct {
 	Title        string                 `json:"title,omitempty"`
 	Member       string                 `json:"member,omitempty"`
 	ThreadID     string                 `json:"thread_id,omitempty"`
+	SessionID    string                 `json:"session_id,omitempty"`
 	BriefSeq     int                    `json:"brief_seq,omitempty"`
 	Head         int                    `json:"head,omitempty"`
 	PID          int                    `json:"pid,omitempty"`
@@ -116,18 +120,24 @@ type PostResult struct {
 	Mentions         []string              `json:"mentions,omitempty"`
 	All              bool                  `json:"all,omitempty"`
 	IsDone           bool                  `json:"is_done,omitempty"`
+	OutOfScopeFiles  []string              `json:"out_of_scope_files,omitempty"`
+	LoopEscalated    bool                  `json:"loop_escalated,omitempty"`
+	LoopReason       string                `json:"loop_reason,omitempty"`
 	WakeTargets      []swarm.WakeTarget    `json:"wake_targets,omitempty"`
 	WakeInstructions []*driver.Instruction `json:"wake_instructions,omitempty"`
 }
 
 // ReadArgs are the arguments for bswarm_read / HandleRead.
 type ReadArgs struct {
-	SwarmID string `json:"swarm_id"`
-	Agent   string `json:"agent,omitempty"`
-	Since   int    `json:"since,omitempty"`
-	Limit   int    `json:"limit,omitempty"`
-	Seqs    []int  `json:"seqs,omitempty"`
-	Status  bool   `json:"status,omitempty"`
+	SwarmID      string `json:"swarm_id"`
+	Agent        string `json:"agent,omitempty"`
+	Since        int    `json:"since,omitempty"`
+	Limit        int    `json:"limit,omitempty"`
+	Seqs         []int  `json:"seqs,omitempty"`
+	Status       bool   `json:"status,omitempty"`
+	MentionsOnly bool   `json:"mentions_only,omitempty"`
+	Channel      string `json:"channel,omitempty"`
+	BriefOnly    bool   `json:"brief_only,omitempty"`
 }
 
 // ReadResult is returned by HandleRead.
@@ -239,6 +249,26 @@ func effectiveDriverName(memberDriver, swarmDriver string) string {
 	return strings.ToLower(strings.TrimSpace(swarmDriver))
 }
 
+func cleanOwnedPaths(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+	var out []string
+	seen := make(map[string]struct{}, len(paths))
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		out = append(out, p)
+	}
+	return out
+}
+
 func memberViews(mf swarm.MembersFile) []MemberStatusView {
 	names := make([]string, 0, len(mf.Members))
 	for name := range mf.Members {
@@ -258,8 +288,10 @@ func memberViews(mf swarm.MembersFile) []MemberStatusView {
 			WakeMode:      rec.WakeMode,
 			Model:         rec.Model,
 			ThreadID:      rec.EffectiveThreadID(),
+			SessionID:     rec.SessionID,
 			Workspace:     rec.Workspace,
 			WorkspaceMode: rec.WorkspaceMode,
+			OwnedPaths:    rec.OwnedPaths,
 			Driver:        rec.Driver,
 			PID:           rec.PID,
 			LastReadSeq:   rec.LastReadSeq,
@@ -432,6 +464,7 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 			Model:          args.Model,
 			Workspace:      args.Workspace,
 			WorkspaceMode:  wsMode,
+			OwnedPaths:     cleanOwnedPaths(args.OwnedPaths),
 			Driver:         effDriver,
 			PID:            args.PID,
 			WakeMode:       swarm.WakeWorking,
@@ -503,7 +536,10 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 				if spawnRes.ThreadID != "" {
 					res.ThreadID = spawnRes.ThreadID
 				}
-				if spawnRes.PID > 0 || spawnRes.WorktreePath != "" || spawnRes.ThreadID != "" {
+				if spawnRes.SessionID != "" {
+					res.SessionID = spawnRes.SessionID
+				}
+				if spawnRes.PID > 0 || spawnRes.WorktreePath != "" || spawnRes.ThreadID != "" || spawnRes.SessionID != "" {
 					_ = st.UpdateMember(args.Name, func(m *swarm.MemberRecord) error {
 						if spawnRes.PID > 0 {
 							m.PID = spawnRes.PID
@@ -514,6 +550,9 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 						if spawnRes.ThreadID != "" {
 							m.T3ThreadID = spawnRes.ThreadID
 							m.ConversationID = spawnRes.ThreadID
+						}
+						if spawnRes.SessionID != "" {
+							m.SessionID = spawnRes.SessionID
 						}
 						return nil
 					})
@@ -553,6 +592,9 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 			if args.PID > 0 {
 				rec.PID = args.PID
 			}
+			if len(args.OwnedPaths) > 0 {
+				rec.OwnedPaths = cleanOwnedPaths(args.OwnedPaths)
+			}
 			updated = *rec
 			return nil
 		})
@@ -566,6 +608,7 @@ func (h *Handler) HandleManage(ctx context.Context, args ManageArgs) (*ManageRes
 			Dir:          st.Dir(),
 			Member:       args.Name,
 			ThreadID:     updated.EffectiveThreadID(),
+			SessionID:    updated.SessionID,
 			PID:          updated.PID,
 			WorktreePath: updated.Workspace,
 		}, nil
@@ -701,30 +744,102 @@ func (h *Handler) HandlePost(ctx context.Context, args PostArgs) (*PostResult, e
 		return nil, err
 	}
 
+	isDone := swarm.IsDoneMessage(msg.Text)
 	meta, _ := st.ReadMeta()
 	mf, err := st.ReadMembers()
 	var (
 		wakeTargets      []swarm.WakeTarget
 		wakeInstructions []*driver.Instruction
+		outOfScopeFiles  []string
+		ownershipNote    string
+		loopDet          swarm.LoopDetection
 	)
 	if err == nil {
+		// Soft Ownership Feedback: non-blocking check on [done] posts when owned_paths is configured.
+		if isDone {
+			if senderRec := mf.Members[msg.Agent]; senderRec != nil && len(senderRec.OwnedPaths) > 0 {
+				workdir := senderRec.Workspace
+				if workdir == "" {
+					workdir = meta.Workdir
+				}
+				if workdir != "" {
+					outOfScopeFiles = swarm.CheckWorkspaceOwnership(workdir, senderRec.OwnedPaths)
+					if len(outOfScopeFiles) > 0 {
+						ownershipNote = swarm.FormatOwnershipNote(msg.Agent, outOfScopeFiles)
+					}
+				}
+			}
+		}
+
 		wakeTargets = swarm.ResolveWakeTargets(msg, mf.Members)
+
+		// Autonomous Loop Escalation: detect genuine A <-> B ping-pong loops and auto-nudge coordinator.
+		if allMsgs, _, readErr := st.ReadMessages(0, 0, nil); readErr == nil {
+			loopDet = swarm.DetectPingPongLoop(allMsgs, msg, swarm.DefaultLoopThreshold)
+		}
+		if loopDet.Detected {
+			hasCoord := false
+			for _, t := range wakeTargets {
+				if t.Name == swarm.RoleCoordinator {
+					hasCoord = true
+					break
+				}
+			}
+			if !hasCoord {
+				if coordRec, ok := mf.Members[swarm.RoleCoordinator]; ok && coordRec != nil && !coordRec.Killed {
+					wakeTargets = append(wakeTargets, swarm.WakeTarget{
+						Name:           swarm.RoleCoordinator,
+						ThreadID:       coordRec.EffectiveThreadID(),
+						ConversationID: coordRec.ConversationID,
+						Driver:         coordRec.Driver,
+						WakeMode:       coordRec.WakeMode,
+					})
+					sort.Slice(wakeTargets, func(i, j int) bool {
+						return wakeTargets[i].Name < wakeTargets[j].Name
+					})
+				}
+			}
+		}
+
 		for _, target := range wakeTargets {
 			effDriver := effectiveDriverName(target.Driver, meta.Driver)
 			drv := h.Driver(effDriver)
 			if drv == nil {
 				continue
 			}
+			targetRec := mf.Members[target.Name]
+			sessionID := ""
+			if targetRec != nil {
+				sessionID = targetRec.SessionID
+			}
+
+			wakeMsg := msg.Text
+			if ownershipNote != "" {
+				wakeMsg += "\n" + ownershipNote
+			}
+			if loopDet.Detected && target.Name == swarm.RoleCoordinator {
+				wakeMsg += "\n" + swarm.FormatLoopHint(loopDet)
+			}
+
 			wakeRes, wakeErr := drv.Wake(ctx, driver.WakeRequest{
-				SwarmID:  args.SwarmID,
-				Name:     target.Name,
-				ThreadID: target.ThreadID,
-				Message:  msg.Text,
-				Seq:      msg.Seq,
-				Sender:   msg.Agent,
+				SwarmID:   args.SwarmID,
+				Name:      target.Name,
+				ThreadID:  target.ThreadID,
+				SessionID: sessionID,
+				Message:   wakeMsg,
+				Seq:       msg.Seq,
+				Sender:    msg.Agent,
 			})
-			if wakeErr == nil && wakeRes.Instruction != nil {
-				wakeInstructions = append(wakeInstructions, wakeRes.Instruction)
+			if wakeErr == nil {
+				if wakeRes.SessionID != "" && wakeRes.SessionID != sessionID {
+					_ = st.UpdateMember(target.Name, func(m *swarm.MemberRecord) error {
+						m.SessionID = wakeRes.SessionID
+						return nil
+					})
+				}
+				if wakeRes.Instruction != nil {
+					wakeInstructions = append(wakeInstructions, wakeRes.Instruction)
+				}
 			}
 		}
 	}
@@ -736,7 +851,10 @@ func (h *Handler) HandlePost(ctx context.Context, args PostArgs) (*PostResult, e
 		Message:          msg,
 		Mentions:         msg.Mentions,
 		All:              msg.All,
-		IsDone:           swarm.IsDoneMessage(msg.Text),
+		IsDone:           isDone,
+		OutOfScopeFiles:  outOfScopeFiles,
+		LoopEscalated:    loopDet.Detected,
+		LoopReason:       loopDet.Reason,
 		WakeTargets:      wakeTargets,
 		WakeInstructions: wakeInstructions,
 	}, nil
@@ -770,7 +888,12 @@ func (h *Handler) HandleRead(ctx context.Context, args ReadArgs) (*ReadResult, e
 	if limit <= 0 && len(args.Seqs) == 0 {
 		limit = 20
 	}
-	msgs, head, err := st.ReadMessages(args.Since, limit, args.Seqs)
+	msgs, head, err := st.ReadMessagesFiltered(args.Since, limit, args.Seqs, swarm.ReadFilter{
+		Agent:        args.Agent,
+		MentionsOnly: args.MentionsOnly,
+		Channel:      args.Channel,
+		BriefOnly:    args.BriefOnly,
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"bridgeswarm/internal/board"
 	"bridgeswarm/internal/swarm"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -60,9 +61,10 @@ type Options struct {
 	Limit         int
 	Width         int
 	Height        int
-	Once          bool
-	Out           io.Writer
-	LiveStatus    LiveStatusFunc
+	Once               bool
+	Out                io.Writer
+	LiveStatus         LiveStatusFunc
+	StallIdleThreshold time.Duration
 }
 
 type (
@@ -181,6 +183,10 @@ type Model struct {
 	// Transient 3-second toast notification
 	toastText  string
 	toastUntil time.Time
+
+	// Deterministic stall detection config & injectable clock (for tests)
+	stallIdleThreshold time.Duration
+	nowFn              func() time.Time
 }
 
 // NewModel builds an initialized Bubble Tea Model for the given target and snapshot.
@@ -211,9 +217,10 @@ func NewModel(ctx context.Context, target DiscoveredSwarm, snap *swarm.SwarmSnap
 		pulsePhase:      0.45,
 		boardFollow:     true,
 		expandedSeqs:    make(map[int]bool),
-		lastHeaderLines: 3,
-		exportFn:        defaultAtomicWrite,
-		openDirFn:       defaultOpenDir,
+		lastHeaderLines:    3,
+		exportFn:           defaultAtomicWrite,
+		openDirFn:          defaultOpenDir,
+		stallIdleThreshold: opts.StallIdleThreshold,
 	}
 }
 
@@ -1035,20 +1042,28 @@ func (m *Model) renderHeader(w int) string {
 	}
 
 	p := m.snap.Progress
+	stall := m.currentStallReport()
 
 	var headerPrefix []string
 	var tabRow int
 	if m.width >= 104 && m.height >= 24 {
 		// Full BridgeSwarm header: 1 breathing row + 4-row block logo & 2-col telemetry + 1 breathing row.
 		headerPrefix = append(headerPrefix, "")
-		headerPrefix = append(headerPrefix, m.renderBannerTelemetry(w, title, statusBadge)...)
+		headerPrefix = append(headerPrefix, m.renderBannerTelemetry(w, title, statusBadge, stall)...)
 		headerPrefix = append(headerPrefix, "")
 		tabRow = len(headerPrefix) // row 6
 	} else {
 		// Compact header for narrow/short terminals.
 		brand := lipgloss.NewStyle().Bold(true).Foreground(colorLogoCyan).Render("Bridge") +
 			lipgloss.NewStyle().Bold(true).Foreground(colorCoordGold).Render("Swarm")
-		topLeft := brand + "  " + statusBadge + "  " + styleTitle.Render(truncate(title, maxInt(16, w-34)))
+		stallTag := ""
+		titleBudget := maxInt(16, w-34)
+		if stall.Stalled {
+			stallText := fmt.Sprintf("⚠ Stalled %s → @%s", formatStallIdleShort(stall.IdleSeconds), stall.Target)
+			stallTag = "  " + styleStallBadge.Render(stallText)
+			titleBudget = maxInt(12, titleBudget-lipgloss.Width(stallText)-2)
+		}
+		topLeft := brand + "  " + statusBadge + stallTag + "  " + styleTitle.Render(truncate(title, titleBudget))
 		headerPrefix = append(headerPrefix, topLeft)
 		tabRow = 1
 	}
@@ -1116,7 +1131,7 @@ func (m *Model) renderHeader(w int) string {
 	return strings.Join(all, "\n")
 }
 
-func (m *Model) renderBannerTelemetry(w int, title, statusBadge string) []string {
+func (m *Model) renderBannerTelemetry(w int, title, statusBadge string, stall board.StallReport) []string {
 	bridgeArt := [3]string{
 		"█▀▀▄ █▀▀▄ █ █▀▀▄ ▄▀▀▀ █▀▀ ",
 		"█▀▀▄ █▄▄▀ █ █  █ █ ▀█ █▀▀ ",
@@ -1161,7 +1176,9 @@ func (m *Model) renderBannerTelemetry(w int, title, statusBadge string) []string
 	// Row 3 under the logo: real-time status + concise elapsed duration (no '·', no 'elapsed' word).
 	elapsed := m.formatElapsedShort()
 	liveLine := statusBadge
-	if elapsed != "" {
+	if stall.Stalled {
+		liveLine += "  " + styleStallBadge.Render(fmt.Sprintf("⚠ Stalled %s → @%s", formatStallIdleShort(stall.IdleSeconds), stall.Target))
+	} else if elapsed != "" {
 		liveLine += "   " + styleMuted.Render(elapsed)
 	}
 
@@ -1172,11 +1189,16 @@ func (m *Model) renderBannerTelemetry(w int, title, statusBadge string) []string
 		"",
 	}
 
+	stallDetail := ""
+	if stall.Stalled {
+		stallDetail = styleStallBadge.Render(truncate("⚠ "+string(stall.Kind), colW))
+	}
+
 	col2 := [4]string{
 		lblStyle.Render("Fleet"),
 		fleetPulse,
 		styleMuted.Render(truncate(m.summarizeModelsDetailed(), colW)),
-		"",
+		stallDetail,
 	}
 
 	padCol := func(s string, width int) string {
@@ -1199,6 +1221,36 @@ func (m *Model) renderBannerTelemetry(w int, title, statusBadge string) []string
 		out[i] = left + sepStr + padCol(col1[i], colW) + sepStr + padCol(col2[i], colW)
 	}
 	return out
+}
+
+func (m *Model) currentStallReport() board.StallReport {
+	if m.snap == nil || m.replayMode {
+		return board.StallReport{}
+	}
+	now := time.Now()
+	if m.nowFn != nil {
+		now = m.nowFn()
+	}
+	return board.AnalyzeStall(m.snap, board.StallOptions{
+		IdleThreshold: m.stallIdleThreshold,
+		Now:           now,
+	})
+}
+
+func formatStallIdleShort(idleSeconds int) string {
+	if idleSeconds < 60 {
+		return fmt.Sprintf("%ds", idleSeconds)
+	}
+	mins := idleSeconds / 60
+	if mins < 60 {
+		return fmt.Sprintf("%dm", mins)
+	}
+	hrs := mins / 60
+	remMins := mins % 60
+	if remMins == 0 {
+		return fmt.Sprintf("%dh", hrs)
+	}
+	return fmt.Sprintf("%dh%dm", hrs, remMins)
 }
 
 func (m *Model) formatElapsedShort() string {

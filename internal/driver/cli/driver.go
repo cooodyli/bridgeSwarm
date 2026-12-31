@@ -13,12 +13,19 @@ import (
 	"bridgeswarm/internal/driver"
 )
 
+const defaultResumeProbeTimeout = 200 * time.Millisecond
+
 // Config configures the standalone CLI driver (OpenSwarm-style).
 type Config struct {
 	WorktreeBase string
 	LogDir       string
 	// CommandBuilder optionally overrides how CLI invocations are built (useful for tests).
 	CommandBuilder func(req driver.SpawnRequest, workdir string) (bin string, args []string, err error)
+	// ResumeCommandBuilder optionally overrides how CLI session resume invocations are built (useful for tests).
+	ResumeCommandBuilder func(req driver.WakeRequest, origReq driver.SpawnRequest, sessionID, workdir string) (bin string, args []string, err error)
+	// ResumeProbeTimeout controls how long Wake observes a resumed process for an
+	// immediate non-zero exit before falling back to a fresh spawn. Defaults to 200ms.
+	ResumeProbeTimeout time.Duration
 }
 
 type workerProc struct {
@@ -30,11 +37,28 @@ type workerProc struct {
 	branch       string
 	logPath      string
 	provider     string
+	sessionID    string
 	origReq      driver.SpawnRequest
 	done         chan struct{}
 	exitErr      error
 	startedAt    time.Time
 	finishedAt   time.Time
+}
+
+func (wp *workerProc) sessionRecord(pid int) SessionRecord {
+	return SessionRecord{
+		Provider:     wp.provider,
+		SessionID:    wp.sessionID,
+		Workdir:      wp.workdir,
+		Model:        wp.origReq.Model,
+		Workspace:    wp.origReq.Workspace,
+		WorktreePath: wp.worktreePath,
+		RepoDir:      wp.repoDir,
+		Branch:       wp.branch,
+		LogPath:      wp.logPath,
+		PID:          pid,
+		UpdatedAt:    time.Now().UTC(),
+	}
 }
 
 // Driver spawns standalone CLI coding agents (codex, claude, gemini) with optional git worktree isolation.
@@ -53,6 +77,9 @@ func NewDriver(cfg Config) *Driver {
 		} else {
 			cfg.LogDir = filepath.Join(os.TempDir(), "bridgeswarm-logs")
 		}
+	}
+	if cfg.ResumeProbeTimeout <= 0 {
+		cfg.ResumeProbeTimeout = defaultResumeProbeTimeout
 	}
 	return &Driver{
 		cfg:   cfg,
@@ -94,11 +121,22 @@ func (d *Driver) Spawn(ctx context.Context, req driver.SpawnRequest) (driver.Spa
 		workdir = wtInfo.Path
 	}
 
+	provider := detectProvider(req.Provider, req.Model)
+	sessionID := strings.TrimSpace(req.ThreadID)
+	if provider == "claude" && sessionID == "" {
+		sessionID = newUUIDv4()
+	}
+
+	spawnReq := req
+	if sessionID != "" && strings.TrimSpace(spawnReq.ThreadID) == "" {
+		spawnReq.ThreadID = sessionID
+	}
+
 	builder := d.cfg.CommandBuilder
 	if builder == nil {
 		builder = DefaultCommandBuilder
 	}
-	bin, args, err := builder(req, workdir)
+	bin, args, err := builder(spawnReq, workdir)
 	if err != nil {
 		return driver.SpawnResult{}, err
 	}
@@ -136,85 +174,239 @@ func (d *Driver) Spawn(ctx context.Context, req driver.SpawnRequest) (driver.Spa
 		repoDir:      wtInfo.RepoDir,
 		branch:       wtInfo.Branch,
 		logPath:      logPath,
-		provider:     detectProvider(req.Provider, req.Model),
-		origReq:      req,
+		provider:     provider,
+		sessionID:    sessionID,
+		origReq:      spawnReq,
 		done:         make(chan struct{}),
 		startedAt:    time.Now(),
 	}
 
+	_ = SaveSession(d.cfg.LogDir, req.SwarmID, req.Name, wp.sessionRecord(wp.pid))
+
 	go func() {
-		defer logFile.Close()
 		err := cmd.Wait()
+		_ = logFile.Close()
+		extracted := ExtractSessionIDFromFile(wp.provider, wp.logPath)
+
 		d.mu.Lock()
 		wp.exitErr = err
 		wp.finishedAt = time.Now()
-		close(wp.done)
+		if extracted != "" {
+			wp.sessionID = extracted
+			wp.origReq.ThreadID = extracted
+		}
+		rec := wp.sessionRecord(0)
 		d.mu.Unlock()
+
+		_ = SaveSession(d.cfg.LogDir, req.SwarmID, req.Name, rec)
+		close(wp.done)
 	}()
 
 	d.mu.Lock()
 	d.procs[procKey(req.SwarmID, req.Name)] = wp
 	d.mu.Unlock()
 
-	return driver.SpawnResult{
+	res := driver.SpawnResult{
 		WorkerID:     req.Name,
+		ThreadID:     sessionID,
+		SessionID:    sessionID,
 		PID:          wp.pid,
 		WorktreePath: wtInfo.Path,
 		Branch:       wtInfo.Branch,
 		LogPath:      logPath,
-	}, nil
+	}
+	if sessionID != "" {
+		res.Metadata = map[string]any{
+			"session_id": sessionID,
+		}
+	}
+	return res, nil
 }
 
 // Wake delivers a follow-up prompt to a CLI worker.
 // If the worker process is currently running, it returns Delivered=true.
-// If the worker process has exited, Wake respawns a follow-up turn in the worker's
-// existing workdir/worktree with a prompt pointing to the new board message (#seq),
-// enabling multi-turn @mention handoffs in standalone CLI mode.
+// If the worker process has exited (or was spawned by an earlier bswarm CLI process
+// and recorded in the session sidecar file), Wake attempts to resume the existing
+// session in its workdir/worktree and falls back cleanly to a fresh follow-up turn
+// if resuming fails.
 func (d *Driver) Wake(_ context.Context, req driver.WakeRequest) (driver.WakeResult, error) {
 	key := procKey(req.SwarmID, req.Name)
+
+	var (
+		workdir      string
+		worktreePath string
+		repoDir      string
+		branch       string
+		provider     string
+		sessionID    string
+		prevLogPath  string
+		origReq      driver.SpawnRequest
+	)
 
 	d.mu.Lock()
 	wp, ok := d.procs[key]
 	d.mu.Unlock()
-	if !ok {
-		return driver.WakeResult{Delivered: false}, nil
+
+	if ok {
+		select {
+		case <-wp.done:
+			// Worker exited: proceed to resume or respawn in existing workdir/worktree.
+		default:
+			// Worker process is actively running and will observe board updates via bswarm_read / bswarm_wait.
+			d.mu.Lock()
+			runningSID := wp.sessionID
+			d.mu.Unlock()
+			if runningSID == "" {
+				runningSID = strings.TrimSpace(req.SessionID)
+			}
+			return driver.WakeResult{Delivered: true, SessionID: runningSID}, nil
+		}
+
+		d.mu.Lock()
+		workdir = wp.workdir
+		worktreePath = wp.worktreePath
+		repoDir = wp.repoDir
+		branch = wp.branch
+		provider = wp.provider
+		sessionID = wp.sessionID
+		prevLogPath = wp.logPath
+		origReq = wp.origReq
+		d.mu.Unlock()
+
+		if sessionID == "" {
+			if rec, found, err := LoadSession(d.cfg.LogDir, req.SwarmID, req.Name); err == nil && found && rec.SessionID != "" {
+				sessionID = rec.SessionID
+			}
+		}
+	} else {
+		rec, found, err := LoadSession(d.cfg.LogDir, req.SwarmID, req.Name)
+		if err != nil || !found {
+			return driver.WakeResult{Delivered: false}, nil
+		}
+		if processAlive(rec.PID) {
+			aliveSID := strings.TrimSpace(rec.SessionID)
+			if aliveSID == "" {
+				aliveSID = strings.TrimSpace(req.SessionID)
+			}
+			return driver.WakeResult{Delivered: true, SessionID: aliveSID}, nil
+		}
+
+		workdir = rec.Workdir
+		worktreePath = rec.WorktreePath
+		repoDir = rec.RepoDir
+		branch = rec.Branch
+		provider = detectProvider(rec.Provider, rec.Model)
+		sessionID = strings.TrimSpace(rec.SessionID)
+		prevLogPath = rec.LogPath
+		origReq = driver.SpawnRequest{
+			SwarmID:   req.SwarmID,
+			Name:      req.Name,
+			Provider:  provider,
+			Model:     rec.Model,
+			Workspace: rec.Workspace,
+			RepoDir:   rec.RepoDir,
+			Branch:    rec.Branch,
+			ThreadID:  sessionID,
+		}
 	}
 
-	select {
-	case <-wp.done:
-		// Worker exited: respawn a follow-up turn in the existing workdir/worktree.
-	default:
-		// Worker process is actively running and will observe board updates via bswarm_read / bswarm_wait.
-		return driver.WakeResult{Delivered: true}, nil
+	if sessionID == "" && prevLogPath != "" {
+		sessionID = ExtractSessionIDFromFile(provider, prevLogPath)
+	}
+	if sessionID == "" && strings.TrimSpace(req.SessionID) != "" {
+		sessionID = strings.TrimSpace(req.SessionID)
+	}
+	if sessionID == "" && strings.TrimSpace(req.ThreadID) != "" {
+		sessionID = strings.TrimSpace(req.ThreadID)
+	}
+	if sessionID != "" && strings.TrimSpace(origReq.ThreadID) == "" {
+		origReq.ThreadID = sessionID
+	}
+	if strings.TrimSpace(workdir) == "" {
+		var err error
+		workdir, err = os.Getwd()
+		if err != nil {
+			return driver.WakeResult{}, fmt.Errorf("cli driver wake: getwd: %w", err)
+		}
 	}
 
-	followUpBrief := buildWakePrompt(req)
-	followUpReq := wp.origReq
+	// Attempt session resume when ResumeCommandBuilder is configured or when using
+	// the default production builders (CommandBuilder == nil).
+	if d.cfg.ResumeCommandBuilder != nil || d.cfg.CommandBuilder == nil {
+		resumeBuilder := d.cfg.ResumeCommandBuilder
+		if resumeBuilder == nil {
+			resumeBuilder = DefaultResumeCommandBuilder
+		}
+		if bin, args, err := resumeBuilder(req, origReq, sessionID, workdir); err == nil {
+			nextWP, startErr := d.startWakeProcess(req, origReq, provider, sessionID, workdir, worktreePath, repoDir, branch, bin, args, "resume")
+			if startErr == nil {
+				// Briefly observe the resumed process: if it fails immediately with a
+				// non-zero exit (e.g. invalid/expired session ID or unsupported flag),
+				// fall back cleanly to a fresh follow-up spawn.
+				select {
+				case <-nextWP.done:
+					d.mu.Lock()
+					exitErr := nextWP.exitErr
+					finalSID := nextWP.sessionID
+					d.mu.Unlock()
+					if exitErr == nil {
+						return driver.WakeResult{Delivered: true, SessionID: finalSID}, nil
+					}
+					// Clear broken session ID before falling back to fresh spawn.
+					sessionID = ""
+					origReq.ThreadID = ""
+				case <-time.After(d.cfg.ResumeProbeTimeout):
+					return driver.WakeResult{Delivered: true, SessionID: sessionID}, nil
+				}
+			}
+		}
+	}
+
+	// Graceful fallback: spawn a fresh follow-up turn in the worker's workdir.
+	followUpReq := origReq
 	followUpReq.SwarmID = req.SwarmID
 	followUpReq.Name = req.Name
-	followUpReq.Brief = followUpBrief
+	followUpReq.Brief = buildWakePrompt(req)
+	if provider == "claude" && strings.TrimSpace(followUpReq.ThreadID) == "" {
+		sessionID = newUUIDv4()
+		followUpReq.ThreadID = sessionID
+	}
 
 	builder := d.cfg.CommandBuilder
 	if builder == nil {
 		builder = DefaultCommandBuilder
 	}
-	bin, args, err := builder(followUpReq, wp.workdir)
+	bin, args, err := builder(followUpReq, workdir)
 	if err != nil {
 		return driver.WakeResult{}, fmt.Errorf("cli driver wake: %w", err)
 	}
 
-	if err := os.MkdirAll(d.cfg.LogDir, 0o755); err != nil {
-		return driver.WakeResult{}, fmt.Errorf("cli driver wake: mkdir log dir: %w", err)
+	if _, err := d.startWakeProcess(req, followUpReq, provider, sessionID, workdir, worktreePath, repoDir, branch, bin, args, "wake"); err != nil {
+		return driver.WakeResult{}, err
 	}
-	logName := fmt.Sprintf("%s-%s-wake-%d-%d.log", sanitizeSegment(req.SwarmID), sanitizeSegment(req.Name), req.Seq, time.Now().UnixNano())
+	return driver.WakeResult{Delivered: true, SessionID: sessionID}, nil
+}
+
+func (d *Driver) startWakeProcess(
+	req driver.WakeRequest,
+	origReq driver.SpawnRequest,
+	provider, sessionID, workdir, worktreePath, repoDir, branch string,
+	bin string,
+	args []string,
+	kind string,
+) (*workerProc, error) {
+	if err := os.MkdirAll(d.cfg.LogDir, 0o755); err != nil {
+		return nil, fmt.Errorf("cli driver wake: mkdir log dir: %w", err)
+	}
+	logName := fmt.Sprintf("%s-%s-%s-%d-%d.log", sanitizeSegment(req.SwarmID), sanitizeSegment(req.Name), kind, req.Seq, time.Now().UnixNano())
 	logPath := filepath.Join(d.cfg.LogDir, logName)
 	logFile, err := os.Create(logPath)
 	if err != nil {
-		return driver.WakeResult{}, fmt.Errorf("cli driver wake: create log: %w", err)
+		return nil, fmt.Errorf("cli driver wake: create log: %w", err)
 	}
 
 	cmd := exec.Command(bin, args...)
-	cmd.Dir = wp.workdir
+	cmd.Dir = workdir
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
 	cmd.Env = append(os.Environ(),
@@ -226,38 +418,50 @@ func (d *Driver) Wake(_ context.Context, req driver.WakeRequest) (driver.WakeRes
 
 	if err := cmd.Start(); err != nil {
 		_ = logFile.Close()
-		return driver.WakeResult{}, fmt.Errorf("cli driver wake: start %s: %w", bin, err)
+		return nil, fmt.Errorf("cli driver wake: start %s: %w", bin, err)
 	}
 
 	nextWP := &workerProc{
 		cmd:          cmd,
 		pid:          cmd.Process.Pid,
-		workdir:      wp.workdir,
-		worktreePath: wp.worktreePath,
-		repoDir:      wp.repoDir,
-		branch:       wp.branch,
+		workdir:      workdir,
+		worktreePath: worktreePath,
+		repoDir:      repoDir,
+		branch:       branch,
 		logPath:      logPath,
-		provider:     wp.provider,
-		origReq:      wp.origReq,
+		provider:     provider,
+		sessionID:    sessionID,
+		origReq:      origReq,
 		done:         make(chan struct{}),
 		startedAt:    time.Now(),
 	}
 
+	_ = SaveSession(d.cfg.LogDir, req.SwarmID, req.Name, nextWP.sessionRecord(nextWP.pid))
+
 	go func() {
-		defer logFile.Close()
 		err := cmd.Wait()
+		_ = logFile.Close()
+		extracted := ExtractSessionIDFromFile(nextWP.provider, nextWP.logPath)
+
 		d.mu.Lock()
 		nextWP.exitErr = err
 		nextWP.finishedAt = time.Now()
-		close(nextWP.done)
+		if extracted != "" {
+			nextWP.sessionID = extracted
+			nextWP.origReq.ThreadID = extracted
+		}
+		rec := nextWP.sessionRecord(0)
 		d.mu.Unlock()
+
+		_ = SaveSession(d.cfg.LogDir, req.SwarmID, req.Name, rec)
+		close(nextWP.done)
 	}()
 
 	d.mu.Lock()
-	d.procs[key] = nextWP
+	d.procs[procKey(req.SwarmID, req.Name)] = nextWP
 	d.mu.Unlock()
 
-	return driver.WakeResult{Delivered: true}, nil
+	return nextWP, nil
 }
 
 func buildWakePrompt(req driver.WakeRequest) string {
@@ -278,6 +482,24 @@ func (d *Driver) Status(_ context.Context, req driver.StatusRequest) (driver.Sta
 	wp, ok := d.procs[procKey(req.SwarmID, req.Name)]
 	d.mu.Unlock()
 	if !ok {
+		if rec, found, err := LoadSession(d.cfg.LogDir, req.SwarmID, req.Name); err == nil && found {
+			if processAlive(rec.PID) {
+				return driver.StatusResult{
+					State:        "working",
+					Activity:     fmt.Sprintf("Running %s (pid %d)", rec.Provider, rec.PID),
+					ActivityKind: "process",
+					Provider:     rec.Provider,
+					UpdatedAt:    rec.UpdatedAt,
+				}, nil
+			}
+			return driver.StatusResult{
+				State:        "stopped",
+				Activity:     "Exited cleanly",
+				ActivityKind: "process",
+				Provider:     rec.Provider,
+				UpdatedAt:    rec.UpdatedAt,
+			}, nil
+		}
 		return driver.StatusResult{State: "unknown"}, nil
 	}
 
@@ -306,7 +528,7 @@ func (d *Driver) Status(_ context.Context, req driver.StatusRequest) (driver.Sta
 	}
 }
 
-// Kill terminates the worker process (if still running) and cleans up its git worktree if created.
+// Kill terminates the worker process (if still running) and cleans up its git worktree and session sidecar.
 func (d *Driver) Kill(ctx context.Context, req driver.KillRequest) error {
 	key := procKey(req.SwarmID, req.Name)
 
@@ -316,6 +538,15 @@ func (d *Driver) Kill(ctx context.Context, req driver.KillRequest) error {
 		delete(d.procs, key)
 	}
 	d.mu.Unlock()
+
+	var sidecar SessionRecord
+	var hasSidecar bool
+	if !ok {
+		if rec, found, err := LoadSession(d.cfg.LogDir, req.SwarmID, req.Name); err == nil && found {
+			sidecar = rec
+			hasSidecar = true
+		}
+	}
 
 	var errs []string
 
@@ -331,9 +562,15 @@ func (d *Driver) Kill(ctx context.Context, req driver.KillRequest) error {
 			case <-time.After(2 * time.Second):
 			}
 		}
-	} else if req.PID > 0 {
-		if proc, err := os.FindProcess(req.PID); err == nil {
-			_ = proc.Kill()
+	} else {
+		pid := req.PID
+		if pid <= 0 && hasSidecar {
+			pid = sidecar.PID
+		}
+		if pid > 0 {
+			if proc, err := os.FindProcess(pid); err == nil {
+				_ = proc.Kill()
+			}
 		}
 	}
 
@@ -350,12 +587,24 @@ func (d *Driver) Kill(ctx context.Context, req driver.KillRequest) error {
 		if branch == "" {
 			branch = wp.branch
 		}
+	} else if hasSidecar {
+		if wtPath == "" {
+			wtPath = sidecar.WorktreePath
+		}
+		if repoDir == "" {
+			repoDir = sidecar.RepoDir
+		}
+		if branch == "" {
+			branch = sidecar.Branch
+		}
 	}
 	if wtPath != "" {
 		if err := RemoveWorktree(ctx, repoDir, wtPath, branch, req.DeleteBranch); err != nil {
 			errs = append(errs, err.Error())
 		}
 	}
+
+	_ = DeleteSession(d.cfg.LogDir, req.SwarmID, req.Name)
 
 	if len(errs) > 0 {
 		return fmt.Errorf("cli driver kill: %s", strings.Join(errs, "; "))
@@ -378,6 +627,9 @@ func DefaultCommandBuilder(req driver.SpawnRequest, workdir string) (string, []s
 		return "codex", args, nil
 	case "claude":
 		args := []string{"-p", prompt}
+		if sid := strings.TrimSpace(req.ThreadID); sid != "" {
+			args = append(args, "--session-id", sid)
+		}
 		if req.Model != "" {
 			args = append(args, "--model", req.Model)
 		}

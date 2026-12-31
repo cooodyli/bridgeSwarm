@@ -77,6 +77,8 @@ type MemberRecord struct {
 	LastParkBlockedSeq int      `json:"last_park_blocked_seq,omitempty"`
 	Killed             bool     `json:"killed"`
 	Channels           []string `json:"channels,omitempty"`
+	OwnedPaths         []string `json:"owned_paths,omitempty"`
+	SessionID          string   `json:"session_id,omitempty"`
 	Driver             string   `json:"driver,omitempty"`
 	Activity           string   `json:"activity,omitempty"`
 	ActivityKind       string   `json:"activity_kind,omitempty"`

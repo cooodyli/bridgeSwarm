@@ -4,6 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -429,5 +433,352 @@ func TestCLIDriverHooks(t *testing.T) {
 	}
 	if len(cliMock.killReqs) != 1 || cliMock.killReqs[0].PID != 9876 || cliMock.killReqs[0].WorktreePath != "/tmp/wt-coder" {
 		t.Fatalf("unexpected cli.Kill req: %+v", cliMock.killReqs)
+	}
+}
+
+func TestScopedReadAndToolSchemas(t *testing.T) {
+	// Verify new schema fields are exposed on bswarm_manage and bswarm_read.
+	defs := ToolDefinitions()
+	byName := make(map[string]toolDef, len(defs))
+	for _, d := range defs {
+		byName[d.Name] = d
+	}
+	manageProps := byName[ToolManage].InputSchema["properties"].(map[string]any)
+	if _, ok := manageProps["owned_paths"]; !ok {
+		t.Fatalf("expected owned_paths in bswarm_manage schema")
+	}
+	readProps := byName[ToolRead].InputSchema["properties"].(map[string]any)
+	for _, field := range []string{"mentions_only", "channel", "brief_only"} {
+		if _, ok := readProps[field]; !ok {
+			t.Fatalf("expected %s in bswarm_read schema", field)
+		}
+	}
+
+	root := t.TempDir()
+	ctx := context.Background()
+	h := NewHandler(root)
+
+	if _, err := h.HandleManage(ctx, ManageArgs{SwarmID: "scope-s1", Action: "init", Title: "Scoped Read"}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "scope-s1", Action: "add", Name: "alice", Brief: "Own core",
+	}); err != nil {
+		t.Fatalf("add alice: %v", err)
+	}
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "scope-s1", Action: "add", Name: "bob", Brief: "Own ui",
+	}); err != nil {
+		t.Fatalf("add bob: %v", err)
+	}
+	// seq 3: bob talks to coordinator on ops channel
+	if _, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "scope-s1", Agent: "bob", Text: "@coordinator ui progress", Channel: "ops",
+	}); err != nil {
+		t.Fatalf("post 3: %v", err)
+	}
+
+	// Read mentions_only for alice -> only seq 1, head=3, and alice's last_read_seq advances to 3.
+	res, err := h.HandleRead(ctx, ReadArgs{
+		SwarmID:      "scope-s1",
+		Agent:        "alice",
+		MentionsOnly: true,
+	})
+	if err != nil {
+		t.Fatalf("HandleRead mentions_only: %v", err)
+	}
+	if res.Head != 3 || len(res.Messages) != 1 || res.Messages[0].Seq != 1 {
+		t.Fatalf("unexpected scoped ReadResult: %+v", res)
+	}
+	mf, err := swarm.NewStore(root, "scope-s1").ReadMembers()
+	if err != nil {
+		t.Fatalf("ReadMembers: %v", err)
+	}
+	if mf.Members["alice"].LastReadSeq != 3 {
+		t.Fatalf("expected alice last_read_seq=3, got %d", mf.Members["alice"].LastReadSeq)
+	}
+
+	// BriefOnly + Channel="main" -> seq 1 and seq 2.
+	briefRes, err := h.HandleRead(ctx, ReadArgs{
+		SwarmID:   "scope-s1",
+		Channel:   "main",
+		BriefOnly: true,
+	})
+	if err != nil || briefRes.Head != 3 || len(briefRes.Messages) != 2 {
+		t.Fatalf("unexpected brief+main ReadResult: %+v, err=%v", briefRes, err)
+	}
+}
+
+func TestSessionIDPersistenceAndOwnedPaths(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+
+	cliMock := &mockDriver{
+		name: "cli",
+		spawnFn: func(req driver.SpawnRequest) (driver.SpawnResult, error) {
+			return driver.SpawnResult{
+				WorkerID:  req.Name,
+				SessionID: "sess-initial-1",
+			}, nil
+		},
+		wakeFn: func(req driver.WakeRequest) (driver.WakeResult, error) {
+			return driver.WakeResult{
+				Delivered: true,
+				SessionID: "sess-updated-2",
+			}, nil
+		},
+	}
+
+	h := NewHandler(root).RegisterDriver("cli", cliMock)
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "sess-s1", Action: "init", Title: "Session Test", Driver: "cli",
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+
+	addRes, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID:    "sess-s1",
+		Action:     "add",
+		Name:       "coder",
+		OwnedPaths: []string{"internal/swarm/"},
+		Brief:      "Build it",
+	})
+	if err != nil {
+		t.Fatalf("add: %v", err)
+	}
+	if addRes.SessionID != "sess-initial-1" {
+		t.Fatalf("expected spawn SessionID=sess-initial-1, got %q", addRes.SessionID)
+	}
+
+	// Update owned_paths via bind.
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID:    "sess-s1",
+		Action:     "bind",
+		Name:       "coder",
+		OwnedPaths: []string{"internal/swarm/", "internal/mcp/*"},
+	}); err != nil {
+		t.Fatalf("bind: %v", err)
+	}
+
+	// Status should expose OwnedPaths and SessionID.
+	statusRes, err := h.HandleManage(ctx, ManageArgs{SwarmID: "sess-s1", Action: "status"})
+	if err != nil {
+		t.Fatalf("status: %v", err)
+	}
+	var coderView *MemberStatusView
+	for i := range statusRes.Members {
+		if statusRes.Members[i].Name == "coder" {
+			coderView = &statusRes.Members[i]
+		}
+	}
+	if coderView == nil || coderView.SessionID != "sess-initial-1" || !reflect.DeepEqual(coderView.OwnedPaths, []string{"internal/swarm/", "internal/mcp/*"}) {
+		t.Fatalf("unexpected coder MemberStatusView: %+v", coderView)
+	}
+
+	// Post @coder -> WakeRequest must receive sess-initial-1, and WakeResult's sess-updated-2 must be persisted.
+	if _, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "sess-s1", Agent: "coordinator", Text: "@coder continue",
+	}); err != nil {
+		t.Fatalf("post: %v", err)
+	}
+	if len(cliMock.wakeReqs) != 1 || cliMock.wakeReqs[0].SessionID != "sess-initial-1" {
+		t.Fatalf("expected WakeRequest.SessionID=sess-initial-1, got %+v", cliMock.wakeReqs)
+	}
+	mf, err := swarm.NewStore(root, "sess-s1").ReadMembers()
+	if err != nil {
+		t.Fatalf("ReadMembers: %v", err)
+	}
+	if mf.Members["coder"].SessionID != "sess-updated-2" {
+		t.Fatalf("expected persisted SessionID=sess-updated-2, got %q", mf.Members["coder"].SessionID)
+	}
+}
+
+func TestSoftOwnershipFeedbackOnDonePost(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+
+	repo := t.TempDir()
+	runGit := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=test",
+			"GIT_AUTHOR_EMAIL=test@example.com",
+			"GIT_COMMITTER_NAME=test",
+			"GIT_COMMITTER_EMAIL=test@example.com",
+		)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	writeF := func(rel, content string) {
+		full := filepath.Join(repo, rel)
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	runGit("init")
+	writeF("internal/swarm/a.go", "package swarm\n")
+	writeF("cmd/bswarm/main.go", "package main\n")
+	runGit("add", ".")
+	runGit("commit", "-m", "init")
+
+	// Modify one owned file and one out-of-scope file.
+	writeF("internal/swarm/a.go", "package swarm\n// edited\n")
+	writeF("cmd/bswarm/main.go", "package main\n// out of scope\n")
+
+	root := t.TempDir()
+	ctx := context.Background()
+	t3Mock := &mockDriver{name: "t3"}
+	h := NewHandler(root).RegisterDriver("t3", t3Mock)
+
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "own-s1", Action: "init", Title: "Ownership", Driver: "t3", Workdir: repo, T3ThreadID: "t-coord",
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "own-s1", Action: "add", Name: "core", T3ThreadID: "t-core", OwnedPaths: []string{"internal/swarm/"},
+	}); err != nil {
+		t.Fatalf("add core: %v", err)
+	}
+
+	// Non-[done] post should not trigger ownership check.
+	interim, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "own-s1", Agent: "core", Text: "@coordinator still working",
+	})
+	if err != nil {
+		t.Fatalf("interim post: %v", err)
+	}
+	if len(interim.OutOfScopeFiles) != 0 {
+		t.Fatalf("did not expect out_of_scope_files on interim post, got %v", interim.OutOfScopeFiles)
+	}
+
+	// [done] post succeeds (non-blocking!), reports out-of-scope file, and appends note to WakeRequest.Message.
+	doneRes, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "own-s1", Agent: "core", Text: "@coordinator [done] finished core",
+	})
+	if err != nil {
+		t.Fatalf("done post: %v", err)
+	}
+	if doneRes.Status != "posted" || !doneRes.IsDone {
+		t.Fatalf("expected non-blocking posted [done], got %+v", doneRes)
+	}
+	if !reflect.DeepEqual(doneRes.OutOfScopeFiles, []string{"cmd/bswarm/main.go"}) {
+		t.Fatalf("expected out_of_scope_files=[cmd/bswarm/main.go], got %v", doneRes.OutOfScopeFiles)
+	}
+	lastWake := t3Mock.wakeReqs[len(t3Mock.wakeReqs)-1]
+	if lastWake.Name != "coordinator" || !strings.Contains(lastWake.Message, "[ownership-note]") || !strings.Contains(lastWake.Message, "cmd/bswarm/main.go") {
+		t.Fatalf("expected [ownership-note] in wake message, got: %+v", lastWake)
+	}
+}
+
+func TestAutonomousLoopEscalation(t *testing.T) {
+	root := t.TempDir()
+	ctx := context.Background()
+
+	t3Mock := &mockDriver{
+		name: "t3",
+		wakeFn: func(req driver.WakeRequest) (driver.WakeResult, error) {
+			return driver.WakeResult{
+				Delivered: false,
+				Instruction: &driver.Instruction{
+					Tool:   "t3_thread_send",
+					Params: map[string]any{"threadId": req.ThreadID, "message": req.Message},
+				},
+			}, nil
+		},
+	}
+
+	h := NewHandler(root).RegisterDriver("t3", t3Mock)
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "loop-s1", Action: "init", Title: "Loop Guard", Driver: "t3", T3ThreadID: "t-coord",
+	}); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "loop-s1", Action: "add", Name: "author", T3ThreadID: "t-author",
+	}); err != nil {
+		t.Fatalf("add author: %v", err)
+	}
+	if _, err := h.HandleManage(ctx, ManageArgs{
+		SwarmID: "loop-s1", Action: "add", Name: "verifier", T3ThreadID: "t-verifier",
+	}); err != nil {
+		t.Fatalf("add verifier: %v", err)
+	}
+
+	turns := []struct {
+		agent string
+		text  string
+	}{
+		{"author", "@verifier please review"},
+		{"verifier", "@author test failed"},
+		{"author", "@verifier [done] fixed test"},
+		{"verifier", "@author still failing"},
+	}
+	for i, turn := range turns {
+		res, err := h.HandlePost(ctx, PostArgs{SwarmID: "loop-s1", Agent: turn.agent, Text: turn.text})
+		if err != nil {
+			t.Fatalf("turn %d post: %v", i+1, err)
+		}
+		if res.LoopEscalated {
+			t.Fatalf("did not expect escalation on turn %d, got reason=%q", i+1, res.LoopReason)
+		}
+	}
+
+	// 5th consecutive alternating turn -> non-blocking post + auto-escalate to coordinator.
+	res5, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "loop-s1", Agent: "author", Text: "@verifier tried another fix",
+	})
+	if err != nil {
+		t.Fatalf("turn 5 post: %v", err)
+	}
+	if res5.Status != "posted" || !res5.LoopEscalated || res5.LoopReason == "" {
+		t.Fatalf("expected non-blocking loop escalation on turn 5, got %+v", res5)
+	}
+
+	// Coordinator must be automatically included in WakeTargets and WakeInstructions with [loop-hint].
+	hasCoordTarget := false
+	for _, wt := range res5.WakeTargets {
+		if wt.Name == "coordinator" {
+			hasCoordTarget = true
+		}
+	}
+	if !hasCoordTarget {
+		t.Fatalf("expected coordinator in WakeTargets, got %+v", res5.WakeTargets)
+	}
+
+	hasCoordHint := false
+	for _, inst := range res5.WakeInstructions {
+		if inst.Params["threadId"] == "t-coord" {
+			msg, _ := inst.Params["message"].(string)
+			if strings.Contains(msg, "[loop-hint]") {
+				hasCoordHint = true
+			}
+		}
+	}
+	if !hasCoordHint {
+		t.Fatalf("expected [loop-hint] wake instruction for coordinator, got %+v", res5.WakeInstructions)
+	}
+
+	// Coordinator intervenes -> next message from verifier to author resets streak and does not escalate.
+	if _, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "loop-s1", Agent: "coordinator", Text: "@author @verifier pause and try a new plan",
+	}); err != nil {
+		t.Fatalf("coord intervention: %v", err)
+	}
+	resAfter, err := h.HandlePost(ctx, PostArgs{
+		SwarmID: "loop-s1", Agent: "verifier", Text: "@author sounds good",
+	})
+	if err != nil {
+		t.Fatalf("post after intervention: %v", err)
+	}
+	if resAfter.LoopEscalated {
+		t.Fatalf("expected loop streak reset after coordinator intervention, got %+v", resAfter)
 	}
 }

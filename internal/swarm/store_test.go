@@ -319,3 +319,76 @@ func TestComputeProgressDoneWithWorkingWakeModeAndLiveOverride(t *testing.T) {
 		t.Fatalf("expected 100%% after live waiting transition, got: %+v", progDone)
 	}
 }
+
+func TestReadMessagesFiltered(t *testing.T) {
+	root := t.TempDir()
+	st := NewStore(root, "filter-swarm")
+	if err := st.Init(SwarmMeta{}, "Filter Test", nil); err != nil {
+		t.Fatalf("Init failed: %v", err)
+	}
+	for _, name := range []string{"alice", "bob"} {
+		if err := st.UpsertMember(name, &MemberRecord{Role: RoleWorker}); err != nil {
+			t.Fatalf("UpsertMember %s: %v", name, err)
+		}
+	}
+
+	// seq 1: brief to alice (default/empty channel -> treated as "main")
+	_, _ = st.AppendMessage(BoardMessage{Agent: "coordinator", Text: "@alice build parser", Kind: "brief"})
+	// seq 2: brief to bob on "ops" channel
+	_, _ = st.AppendMessage(BoardMessage{Agent: "coordinator", Text: "@bob deploy ops", Kind: "brief", Channel: "ops"})
+	// seq 3: alice posts update on explicit "main" channel
+	_, _ = st.AppendMessage(BoardMessage{Agent: "alice", Text: "@coordinator working on parser", Channel: "main"})
+	// seq 4: bob talks to coordinator (does not mention alice)
+	_, _ = st.AppendMessage(BoardMessage{Agent: "bob", Text: "@coordinator ops ready", Channel: "ops"})
+	// seq 5: coordinator broadcasts @all
+	_, _ = st.AppendMessage(BoardMessage{Agent: "coordinator", Text: "@all sync up"})
+	// seq 6: control message mentioning alice (must be skipped by MentionsOnly)
+	_, _ = st.AppendMessage(BoardMessage{Agent: "coordinator", Text: "@alice control ping", Control: map[string]any{"type": "nudge"}})
+
+	// 1. MentionsOnly for alice: should get seq 1 (@alice), seq 3 (sent by alice), seq 5 (@all); skips 2, 4, 6.
+	msgs, head, err := st.ReadMessagesFiltered(0, 20, nil, ReadFilter{Agent: "alice", MentionsOnly: true})
+	if err != nil {
+		t.Fatalf("ReadMessagesFiltered mentions_only: %v", err)
+	}
+	if head != 6 {
+		t.Fatalf("expected true head=6, got %d", head)
+	}
+	if len(msgs) != 3 || msgs[0].Seq != 1 || msgs[1].Seq != 3 || msgs[2].Seq != 5 {
+		t.Fatalf("unexpected mentions_only msgs for alice: %+v", msgs)
+	}
+
+	// 2. MentionsOnly with since=1: should get seq 3 and seq 5.
+	msgsSince, headSince, err := st.ReadMessagesFiltered(1, 20, nil, ReadFilter{Agent: "alice", MentionsOnly: true})
+	if err != nil || headSince != 6 || len(msgsSince) != 2 || msgsSince[0].Seq != 3 || msgsSince[1].Seq != 5 {
+		t.Fatalf("unexpected mentions_only since=1: head=%d msgs=%+v err=%v", headSince, msgsSince, err)
+	}
+
+	// 3. Channel="main" matches empty channel (1, 5, 6) and explicit "main" (3).
+	mainMsgs, headMain, err := st.ReadMessagesFiltered(0, 20, nil, ReadFilter{Channel: "main"})
+	if err != nil || headMain != 6 || len(mainMsgs) != 4 {
+		t.Fatalf("expected 4 main messages, head=6, got len=%d head=%d err=%v", len(mainMsgs), headMain, err)
+	}
+
+	// 4. Channel="ops" matches only 2 and 4.
+	opsMsgs, _, err := st.ReadMessagesFiltered(0, 20, nil, ReadFilter{Channel: "ops"})
+	if err != nil || len(opsMsgs) != 2 || opsMsgs[0].Seq != 2 || opsMsgs[1].Seq != 4 {
+		t.Fatalf("unexpected ops channel msgs: %+v, err=%v", opsMsgs, err)
+	}
+
+	// 5. BriefOnly=true matches 1 and 2.
+	briefs, _, err := st.ReadMessagesFiltered(0, 20, nil, ReadFilter{BriefOnly: true})
+	if err != nil || len(briefs) != 2 || briefs[0].Seq != 1 || briefs[1].Seq != 2 {
+		t.Fatalf("unexpected brief_only msgs: %+v, err=%v", briefs, err)
+	}
+
+	// 6. Combined: BriefOnly + Channel="main" + MentionsOnly for alice -> only seq 1.
+	combo, headCombo, err := st.ReadMessagesFiltered(0, 20, nil, ReadFilter{
+		Agent:        "alice",
+		MentionsOnly: true,
+		Channel:      "main",
+		BriefOnly:    true,
+	})
+	if err != nil || headCombo != 6 || len(combo) != 1 || combo[0].Seq != 1 {
+		t.Fatalf("unexpected combined filter result: head=%d msgs=%+v err=%v", headCombo, combo, err)
+	}
+}
