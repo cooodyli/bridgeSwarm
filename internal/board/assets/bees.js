@@ -254,12 +254,25 @@
   function providerIconSvg(kind, size = 12) {
     const s = Number(size) || 12;
     if (kind === 'antigravity') {
-      const id = `bs-ag-${++gradUid}`;
+      const id1 = `bs-ag-a-${++gradUid}`;
+      const id2 = `bs-ag-b-${gradUid}`;
+      // Authentic open-arch rainbow ribbon "A" (thick rounded apex, semicircular hollow arch, two flared feet).
       return `<svg class="prov-svg prov-antigravity" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" aria-hidden="true">` +
-        `<defs><linearGradient id="${id}" x1="3" y1="20" x2="21" y2="4" gradientUnits="userSpaceOnUse">` +
-        `<stop offset="0%" stop-color="#34a853"/><stop offset="32%" stop-color="#4285f4"/><stop offset="68%" stop-color="#fbbc05"/><stop offset="100%" stop-color="#ea4335"/>` +
-        `</linearGradient></defs>` +
-        `<path d="M4.2 19.6C6.4 13.8 9.2 4.6 12 4.6c2.8 0 5.6 9.2 7.8 15 .45 1.15-.65 2.15-1.75 1.55-2.15-1.15-4.1-2.55-6.05-2.55s-3.9 1.4-6.05 2.55c-1.1.6-2.2-.4-1.75-1.55z" fill="url(#${id})"/>` +
+        `<defs>` +
+        `<linearGradient id="${id1}" x1="4" y1="19" x2="20" y2="5" gradientUnits="userSpaceOnUse">` +
+        `<stop offset="0%" stop-color="#1a73e8"/>` +
+        `<stop offset="32%" stop-color="#34a853"/>` +
+        `<stop offset="58%" stop-color="#fbbc05"/>` +
+        `<stop offset="80%" stop-color="#ea4335"/>` +
+        `<stop offset="100%" stop-color="#4285f4"/>` +
+        `</linearGradient>` +
+        `<radialGradient id="${id2}" cx="50%" cy="85%" r="65%">` +
+        `<stop offset="0%" stop-color="#4285f4" stop-opacity="0.88"/>` +
+        `<stop offset="65%" stop-color="#4285f4" stop-opacity="0"/>` +
+        `</radialGradient>` +
+        `</defs>` +
+        `<path d="M5.4 19.6c-1.2 0-1.95-1.15-1.4-2.25C6.45 12.4 8.7 5.2 12 5.2s5.55 7.2 8 12.15c.55 1.1-.2 2.25-1.4 2.25-1.25 0-2.05-.65-2.75-2.05-.9-1.8-2.15-3.95-3.85-3.95s-2.95 2.15-3.85 3.95c-.7 1.4-1.5 2.05-2.75 2.05Z" fill="url(#${id1})"/>` +
+        `<path d="M5.4 19.6c-1.2 0-1.95-1.15-1.4-2.25C6.45 12.4 8.7 5.2 12 5.2s5.55 7.2 8 12.15c.55 1.1-.2 2.25-1.4 2.25-1.25 0-2.05-.65-2.75-2.05-.9-1.8-2.15-3.95-3.85-3.95s-2.95 2.15-3.85 3.95c-.7 1.4-1.5 2.05-2.75 2.05Z" fill="url(#${id2})"/>` +
         `</svg>`;
     }
     if (kind === 'openai') {
