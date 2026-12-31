@@ -10,25 +10,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Single-Binary Go Orchestration Engine (`CGO_ENABLED=0`)**:
-  - Implements the Antigravity-compatible 4-file Swarm protocol (`swarm.json`, `members.json`, `plan.json`, `board.jsonl`) with atomic file locking (`bswarm`).
+  - Implements the Antigravity-compatible 4-file Swarm protocol (`swarm.json`, `members.json`, `plan.json`, `board.jsonl`) with atomic file locking (`bswarm`) and fixed `ComputeProgress` done detection ([`5d2c762`](https://github.com/cooodyli/bridgeSwarm/commit/5d2c762)).
   - Exposes 5 flat MCP stdio tools (`bswarm_manage`, `bswarm_plan`, `bswarm_post`, `bswarm_read`, `bswarm_wait`) and identical CLI subcommands.
-- **Pluggable Cross-Model Drivers**:
+- **Pluggable Cross-Model Drivers** ([`424d023`](https://github.com/cooodyli/bridgeSwarm/commit/424d023), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)):
   - **`t3` Driver**: Generates T3 Code `delegate_task` / `t3_thread_send` orchestration instructions, reads live thread state from T3 SQLite (`modernc.org/sqlite`, read-only), and supports optional **0-hop direct HTTP wake** via `BSWARM_T3_WAKE_URL` (with silent fallback to `t3_thread_send`).
   - **`cli` Driver**: Auto-spawns standalone CLI agents (`codex`, `claude`, `gemini`) with isolated `git worktree` support and **native session resume** (`claude --resume`, `codex exec resume`, `gemini --resume`) to preserve Prompt Cache across follow-up wakes.
-- **Zero-Token Go Control Plane & Speedups**:
+- **Zero-Token Go Control Plane & Speedups** ([`424d023`](https://github.com/cooodyli/bridgeSwarm/commit/424d023), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)):
   - **Deterministic Stall Detection (`GET /api/swarm/stall`)**: Pure-Go stall analyzer (`unaddressed_result`, `unanswered_mention`, `coordinator_unread`, `idle_swarm`) with restrained cooldown/dedup backoff and optional background watcher (`bswarm board --stall-interval`).
-  - **`depends_on` Auto-Unlock**: Queues downstream workers until all dependencies post `[done]`, then unlocks automatically in Go without a Coordinator LLM relay hop.
+  - **`depends_on` Auto-Unlock**: Queues downstream workers until all dependencies post `[done]`, then unlocks automatically in Go (`~23ms`) without a Coordinator LLM relay hop.
   - **`pre_verify_cmd` Hook**: Deterministically runs verification commands + `git diff --stat` before waking a verifier and injects `[pre-verify]` into the wake message (fail-open).
   - **Warm Context Snapshot (`context_files`)**: Injects a fair-share, 4KB-capped `[context-snapshot]` (shallow repo tree + key contract excerpts) into worker spawn prompts without bloating `board.jsonl`.
   - **Scoped Context Reads**: `bswarm_read` supports `mentions_only`, `channel`, and `brief_only` filters, cutting context payload by 68%–93%.
-- **Restrained Autonomous Self-Healing Guardrails**:
+- **Restrained Autonomous Self-Healing Guardrails** ([`424d023`](https://github.com/cooodyli/bridgeSwarm/commit/424d023), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)):
   - **Soft Ownership Feedback (`owned_paths`)**: Non-blocking `git diff` scope check on `[done]`; flags out-of-scope edits via `[ownership-note]` for peer/verifier review without blocking progress.
   - **Autonomous Ping-Pong Loop Escalation**: Detects unproductive alternating `A <-> B` loops (default `>= 5` turns) and automatically copies `@coordinator` with `[loop-hint]` instead of hard-blocking for human approval.
-- **Unified Hive Board & Terminal Watcher**:
-  - Embedded HTTP web UI (`bswarm board` on `:19388`) with dual-source discovery (`bridgeSwarm` + `Antigravity` native `/swarm`), live mention graph, Overview cards, and `/preload.js` theme/thread bridge.
-  - Interactive terminal TUI (`bswarm watch <swarmId>`) with stall badge.
-  - Hot-swap local installer (`bswarm install` / `bswarm uninstall`, `scripts/install.sh`, `scripts/install.ps1`).
+- **Unified Hive Board Web UI (`bswarm board`)**:
+  - 100% clean-room MIT rewrite of the 5-tab Web Board UI (`Overview`, `Tasks`, `Board`, `Members`, `Raw`) and original 22×18 pixel chibi-bee engine with double wings, forehead antennae, and authentic provider vector icons ([`939559b`](https://github.com/cooodyli/bridgeSwarm/commit/939559b), [`9caf714`](https://github.com/cooodyli/bridgeSwarm/commit/9caf714), [`76a5960`](https://github.com/cooodyli/bridgeSwarm/commit/76a5960), [`9188c70`](https://github.com/cooodyli/bridgeSwarm/commit/9188c70), [`7c8543a`](https://github.com/cooodyli/bridgeSwarm/commit/7c8543a), [`eaaa995`](https://github.com/cooodyli/bridgeSwarm/commit/eaaa995)).
+  - Razor-sharp CSS-zoom 360° topology with **Live Auto-Follow Camera** (smooth cubic ease-out zoom/pan framing active working nodes in larger swarms and zooming back out when done), smooth node-click focus, mirror-symmetrical 28px Replay/Live transport toolbar, Overview Running-tasks spotlight card, and portal swarm switcher ([`fc16101`](https://github.com/cooodyli/bridgeSwarm/commit/fc16101), [`034b284`](https://github.com/cooodyli/bridgeSwarm/commit/034b284), [`7eebff0`](https://github.com/cooodyli/bridgeSwarm/commit/7eebff0), [`f9630c0`](https://github.com/cooodyli/bridgeSwarm/commit/f9630c0), [`f8b17f2`](https://github.com/cooodyli/bridgeSwarm/commit/f8b17f2), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)).
+- **Interactive Terminal TUI (`bswarm watch`)**:
+  - Bubble Tea + Lip Gloss 5-tab TUI with Braille 360° topology, mouse support, viewport-pinned header/footer, cached zero-lag scrolling, Board search/filter/latest toolbar, clickable 4-file Raw sub-tabs, Export, Open Dir, and `BRIDGE SWARM` telemetry banner ([`b8b26b7`](https://github.com/cooodyli/bridgeSwarm/commit/b8b26b7), [`b1b3648`](https://github.com/cooodyli/bridgeSwarm/commit/b1b3648), [`ba295a8`](https://github.com/cooodyli/bridgeSwarm/commit/ba295a8), [`63db575`](https://github.com/cooodyli/bridgeSwarm/commit/63db575), [`97bc43d`](https://github.com/cooodyli/bridgeSwarm/commit/97bc43d), [`7355343`](https://github.com/cooodyli/bridgeSwarm/commit/7355343), [`c9786f7`](https://github.com/cooodyli/bridgeSwarm/commit/c9786f7), [`1bf63de`](https://github.com/cooodyli/bridgeSwarm/commit/1bf63de)).
 - **Optional T3 Custom Frontend Package (`@bridgeswarm/t3-frontend`)**:
-  - Standalone React components (`SwarmGlyph`, `SwarmLiveStrip`, `SwarmDetailsSection`, `SwarmPanel`, `useSwarmLiveState`) and thin integration guide (`integrations/t3-frontend-patch/`).
-- **Reproducible Benchmarks & Documentation**:
-  - Added `internal/benchmark/swarm_bench_test.go` (9 micro-benchmark groups + real-world `BoardStats` end-to-end case), `docs/BENCHMARK.md`, interactive `docs/benchmark-report.html`, and SVG/PNG charts.
+  - Standalone zero-dependency React components (`SwarmGlyph` 22×18 animated queen-bee, `SwarmLiveStrip`, `SwarmDetailsSection`, `SwarmPanel` with pure-English UI & custom theme-matched session switcher dropdown, `useSwarmLiveState`) and thin mounting patch (`integrations/t3-frontend-patch/`) ([`617f380`](https://github.com/cooodyli/bridgeSwarm/commit/617f380), [`38988c2`](https://github.com/cooodyli/bridgeSwarm/commit/38988c2), [`8606c14`](https://github.com/cooodyli/bridgeSwarm/commit/8606c14), [`2b6bf14`](https://github.com/cooodyli/bridgeSwarm/commit/2b6bf14), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)).
+- **Release Tooling, CI, Benchmarks & Documentation**:
+  - Cross-platform release packaging (`scripts/install.sh`, `scripts/install.ps1`, `scripts/package_release.sh`, PEP 427 `scripts/build_wheels.py`), GitHub Actions CI (`ci.yml`), and Release + PyPI OIDC Trusted Publishing (`release.yml`) ([`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)).
+  - Reproducible benchmark suite (`internal/benchmark/swarm_bench_test.go`), `docs/BENCHMARK.md`, interactive `docs/benchmark-report.html`, bilingual READMEs (`README.md`, `README.zh.md`), pixel-art brand assets, and live topology demo GIF ([`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)).
+
+[0.1.0]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.0

@@ -9,25 +9,29 @@
 ### 新增
 
 - **零 CGO 单二进制 Go 编排引擎 (`CGO_ENABLED=0`)**：
-  - 完整实现兼容 Antigravity 原生 4 文件协议的 Swarm 引擎（`swarm.json`、`members.json`、`plan.json`、`board.jsonl`），内置原子文件锁。
+  - 完整实现兼容 Antigravity 原生 4 文件协议的 Swarm 引擎（`swarm.json`、`members.json`、`plan.json`、`board.jsonl`），内置原子文件锁，并修复 `ComputeProgress` 完成态统计（[`5d2c762`](https://github.com/cooodyli/bridgeSwarm/commit/5d2c762)）。
   - 提供 5 个平铺 MCP stdio 原语（`bswarm_manage`、`bswarm_plan`、`bswarm_post`、`bswarm_read`、`bswarm_wait`）与一致的 CLI 子命令。
-- **可插拔跨模型驱动层**：
+- **可插拔跨模型驱动层**（[`424d023`](https://github.com/cooodyli/bridgeSwarm/commit/424d023)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）：
   - **`t3` 驱动**：生成 T3 Code `delegate_task` / `t3_thread_send` 编排指令，只读接入 T3 SQLite（纯 Go `modernc.org/sqlite`）获取实时线程状态；支持通过 `BSWARM_T3_WAKE_URL` 开启 **0-hop HTTP 直连唤醒**（未配置或失败时静默回退 `t3_thread_send`）。
   - **`cli` 驱动**：自动拉起独立 CLI 智能体（`codex`、`claude`、`gemini`）并支持 `git worktree` 物理隔离；内置**原生会话续接**（`claude --resume`、`codex exec resume`、`gemini --resume`）在多轮返工中保留 Prompt Cache，失败自动回退冷启动。
-- **零 Token Go 确定性控制面与提速特性**：
+- **零 Token Go 确定性控制面与提速特性**（[`424d023`](https://github.com/cooodyli/bridgeSwarm/commit/424d023)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）：
   - **Go 确定性停滞检测 (`GET /api/swarm/stall`)**：纯 Go 状态机精准归因（`unaddressed_result`、`unanswered_mention`、`coordinator_unread`、`idle_swarm`），带克制冷却去重退避与可选后台巡检（`bswarm board --stall-interval`），零 LLM Token 消耗。
-  - **`depends_on` 自动解锁**：依赖未满足时先入队 `QUEUED`，上游全部 `[done]` 后由 Go 引擎毫秒级自动解锁下游，省去 Coordinator LLM 中转延迟。
+  - **`depends_on` 自动解锁**：依赖未满足时先入队 `QUEUED`，上游全部 `[done]` 后由 Go 引擎毫秒级（`~23ms`）自动解锁下游，省去 Coordinator LLM 中转延迟。
   - **`pre_verify_cmd` 前置确定性跑测**：唤醒 Verifier 前自动执行构建/单测与 `git diff --stat`，以 `[pre-verify]` 块前置注入唤醒消息（Fail-Open 不阻塞）。
-  - **多文件公平预算预热快照 (`context_files`)**：生成硬上限 `4KB`、按文件公平分配配额的 `[context-snapshot]`（浅层目录树 + 关键契约摘要），仅注入 worker 启动上下文，不污染 `board.jsonl`。
+  - **多文件公平预算预热快照 (`context_files`)**：生成硬上限 `4KB`、按文件公平分配配额的 `[context-snapshot]`（浅层目录树 + 关键契约摘要），仅注入 Worker 启动上下文，不污染 `board.jsonl`。
   - **上下文作用域精准读取**：`bswarm_read` 支持 `mentions_only`、`channel`、`brief_only` 过滤，降低 68%–93% 上下文载荷。
-- **克制型自治自愈护栏**：
+- **克制型自治自愈护栏**（[`424d023`](https://github.com/cooodyli/bridgeSwarm/commit/424d023)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）：
   - **软越界反馈 (`owned_paths`)**：`[done]` 时自动做轻量 `git diff` 越界核对，不拦截提交、不强迫人工介入，仅通过 `[ownership-note]` 提醒作者与 Verifier 自治复核。
   - **无进展环路自治升级**：检测到非 Coordinator 成员连续交替互 `@` 达 `>= 5` 轮时，不中断 Swarm，自动抄送 `@coordinator` 并附带 `[loop-hint]` 内部仲裁。
-- **统一 Hive Board 看板与终端 Watcher**：
-  - 内嵌 HTTP 看板服务（`bswarm board`，默认 `:19388`），支持双源发现（`bridgeSwarm` + `Antigravity` 原生 `/swarm`）、实时连线图、Overview 任务卡片与 `/preload.js` 主题/跳线程桥接。
-  - 实时终端 TUI 监控（`bswarm watch <swarmId>`）与停滞状态徽章。
-  - 一键热切换安装/卸载（`bswarm install` / `bswarm uninstall`、`scripts/install.sh`、`scripts/install.ps1`）。
+- **统一 Hive Board Web 看板 (`bswarm board`)**：
+  - 100% Clean-Room MIT 重写 5 标签页 Web 看板（`Overview`、`Tasks`、`Board`、`Members`、`Raw`）与原创 22×18 像素蜜蜂引擎（双翼、触角、真实 Provider 矢量图标与状态动画）（[`939559b`](https://github.com/cooodyli/bridgeSwarm/commit/939559b)、[`9caf714`](https://github.com/cooodyli/bridgeSwarm/commit/9caf714)、[`76a5960`](https://github.com/cooodyli/bridgeSwarm/commit/76a5960)、[`9188c70`](https://github.com/cooodyli/bridgeSwarm/commit/9188c70)、[`7c8543a`](https://github.com/cooodyli/bridgeSwarm/commit/7c8543a)、[`eaaa995`](https://github.com/cooodyli/bridgeSwarm/commit/eaaa995)）。
+  - 无损 CSS 缩放 360° 拓扑画布，支持 **Live 实时自动缩放聚焦镜头**（多节点场景下平滑缓动居中跟踪执行中的 Worker 集群，全部完成后自动拉远复位全景）、节点点击平滑聚焦、28px 对称 Replay/Live 工具栏、Overview 执行中任务聚焦卡片与 Portal 会话切换器（[`fc16101`](https://github.com/cooodyli/bridgeSwarm/commit/fc16101)、[`034b284`](https://github.com/cooodyli/bridgeSwarm/commit/034b284)、[`7eebff0`](https://github.com/cooodyli/bridgeSwarm/commit/7eebff0)、[`f9630c0`](https://github.com/cooodyli/bridgeSwarm/commit/f9630c0)、[`f8b17f2`](https://github.com/cooodyli/bridgeSwarm/commit/f8b17f2)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）。
+- **交互式终端 TUI (`bswarm watch`)**：
+  - 基于 Bubble Tea + Lip Gloss 的 5 标签终端看板，内置盲文点阵 360° 拓扑图、鼠标支持、视口固定头尾栏、零卡顿行缓存滚动、Board 搜索/筛选/最新定位、可点击 4 文件 Raw 子标签、导出与打开目录以及 `BRIDGE SWARM` 遥测横幅（[`b8b26b7`](https://github.com/cooodyli/bridgeSwarm/commit/b8b26b7)、[`b1b3648`](https://github.com/cooodyli/bridgeSwarm/commit/b1b3648)、[`ba295a8`](https://github.com/cooodyli/bridgeSwarm/commit/ba295a8)、[`63db575`](https://github.com/cooodyli/bridgeSwarm/commit/63db575)、[`97bc43d`](https://github.com/cooodyli/bridgeSwarm/commit/97bc43d)、[`7355343`](https://github.com/cooodyli/bridgeSwarm/commit/7355343)、[`c9786f7`](https://github.com/cooodyli/bridgeSwarm/commit/c9786f7)、[`1bf63de`](https://github.com/cooodyli/bridgeSwarm/commit/1bf63de)）。
 - **可选 T3 自定义前端组件包 (`@bridgeswarm/t3-frontend`)**：
-  - 独立零依赖 React 组件（`SwarmGlyph`、`SwarmLiveStrip`、`SwarmDetailsSection`、`SwarmPanel`、`useSwarmLiveState`）与全英文 UI，以及轻量挂载指南（`integrations/t3-frontend-patch/`）。
-- **可复现基准评测体系与报告**：
-  - 新增 `internal/benchmark/swarm_bench_test.go`（9 组微基准 + 真实 `BoardStats` 端到端闭环）、`docs/BENCHMARK.md`、交互式 `docs/benchmark-report.html` 与高清 SVG/PNG 对比图表。
+  - 独立零依赖 React 组件（`SwarmGlyph` 22×18 动态蜂王图标、`SwarmLiveStrip`、`SwarmDetailsSection`、纯英文 UI 与自定义主题下拉切换器的 `SwarmPanel`、`useSwarmLiveState`）及轻量挂载补丁（`integrations/t3-frontend-patch/`）（[`617f380`](https://github.com/cooodyli/bridgeSwarm/commit/617f380)、[`38988c2`](https://github.com/cooodyli/bridgeSwarm/commit/38988c2)、[`8606c14`](https://github.com/cooodyli/bridgeSwarm/commit/8606c14)、[`2b6bf14`](https://github.com/cooodyli/bridgeSwarm/commit/2b6bf14)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）。
+- **发布工程、CI、基准评测与双语文档**：
+  - 跨平台打包脚本（`scripts/install.sh`、`scripts/install.ps1`、`scripts/package_release.sh`、PEP 427 `scripts/build_wheels.py`）、GitHub Actions CI（`ci.yml`）与 Release + PyPI OIDC Trusted Publishing 自动发布流水线（`release.yml`）（[`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）。
+  - 可复现基准测试套件（`internal/benchmark/swarm_bench_test.go`）、`docs/BENCHMARK.md`、交互式 `docs/benchmark-report.html`、中英双语 README、像素风视觉资产与 Live 实时自动聚焦拓扑 GIF（[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)）。
+
+[0.1.0]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.0
