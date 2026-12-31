@@ -3,8 +3,8 @@ import { resolveSwarmGlyphClassName } from "./utils.ts";
 export interface SwarmGlyphProps {
   readonly className?: string;
   /**
-   * When true: awake 22x18 chibi pixel queen-bee with bright open eye, 2-frame flapping ice-blue wings, and a calm green dot.
-   * When false: resting 22x18 chibi pixel queen-bee with calm closed eye and a soft pixel "z".
+   * When true: awake 22x18 chibi pixel queen-bee in a lively tilted airborne posture with 2-frame double-wing flapping and a calm green dot.
+   * When false: resting 22x18 chibi pixel queen-bee with gentle breathing float, closed eye, and a softly drifting pixel "z".
    */
   readonly active?: boolean;
 }
@@ -17,6 +17,11 @@ const Y = "#f7c948"; // warm golden-amber mid-tone
 const D = "#dd9a2c"; // soft amber belly shadow
 const S = "#523228"; // warm dark-brown bee stripe
 const B = "#ff9fb2"; // rosy pink cheek
+
+const WO = "#5b9be0"; // crisp sky-blue wing outline
+const WM = "#b7dcff"; // translucent mid sky-blue wing fill
+const WH = "#f0f8ff"; // bright ice-white inner wing highlight
+const WB = "#93c5fd"; // slightly deeper tint for back wing layer
 
 // Original 22x18 plump chibi queen-bee silhouette (eye slot x=5..6, y=9..10 swapped by active state).
 const BODY_PIXELS: ReadonlyArray<Pixel> = [
@@ -85,20 +90,35 @@ const SLEEP_Z: ReadonlyArray<Pixel> = [
   [3, 4, "#8b95a5"],
 ];
 
-// Wing frame A: fluffy folded ice-blue wing resting along the upper-right back
+// Wing frame A: fuller double-layered translucent wings resting gracefully above the back
 const WING_REST: ReadonlyArray<Pixel> = [
-  [13, 4, "#6b93c9"], [14, 4, "#6b93c9"], [15, 4, "#6b93c9"], [16, 4, "#6b93c9"], [17, 4, "#6b93c9"],
-  [12, 5, "#6b93c9"], [13, 5, "#eef7ff"], [14, 5, "#d9ecff"], [15, 5, "#eef7ff"], [16, 5, "#d9ecff"], [17, 5, "#c4e0ff"], [18, 5, "#6b93c9"],
-  [13, 6, "#6b93c9"], [14, 6, "#c4e0ff"], [15, 6, "#d9ecff"], [16, 6, "#c4e0ff"], [17, 6, "#6b93c9"], [18, 6, "#6b93c9"],
+  // Back wing (offset upper-right)
+  [15, 2, WO], [16, 2, WO], [17, 2, WO],
+  [14, 3, WO], [15, 3, WM], [16, 3, WB], [17, 3, WB], [18, 3, WO],
+  [17, 4, WB], [18, 4, WB], [19, 4, WO],
+  [18, 5, WO],
+  // Front wing (rounded, bright ice-white core)
+  [12, 3, WO], [13, 3, WO], [14, 3, WO],
+  [11, 4, WO], [12, 4, WH], [13, 4, WH], [14, 4, WM], [15, 4, WM], [16, 4, WO],
+  [11, 5, WO], [12, 5, WH], [13, 5, WM], [14, 5, WM], [15, 5, WM], [16, 5, WM], [17, 5, WO],
+  [12, 6, WO], [13, 6, WM], [14, 6, WM], [15, 6, WM], [16, 6, WO],
 ];
 
-// Wing frame B: fluffy raised translucent sky-blue flapping wing
+// Wing frame B: high-arching double-layered sky-blue wings raised during flap
 const WING_UP: ReadonlyArray<Pixel> = [
-  [14, 1, "#4f8ef7"], [15, 1, "#4f8ef7"], [16, 1, "#4f8ef7"],
-  [13, 2, "#4f8ef7"], [14, 2, "#f0f9ff"], [15, 2, "#e0f2fe"], [16, 2, "#bae6fd"], [17, 2, "#4f8ef7"],
-  [12, 3, "#4f8ef7"], [13, 3, "#f0f9ff"], [14, 3, "#ffffff"], [15, 3, "#e0f2fe"], [16, 3, "#bae6fd"], [17, 3, "#93c5fd"], [18, 3, "#4f8ef7"],
-  [12, 4, "#4f8ef7"], [13, 4, "#e0f2fe"], [14, 4, "#dbeafe"], [15, 4, "#bae6fd"], [16, 4, "#93c5fd"], [17, 4, "#4f8ef7"],
-  [13, 5, "#4f8ef7"], [14, 5, "#93c5fd"], [15, 5, "#93c5fd"], [16, 5, "#4f8ef7"],
+  // Tall front wing arching high
+  [12, 0, WO], [13, 0, WO], [14, 0, WO],
+  [11, 1, WO], [12, 1, WH], [13, 1, WH], [14, 1, WM], [15, 1, WO],
+  [11, 2, WO], [12, 2, WH], [13, 2, WH], [14, 2, WM], [15, 2, WM], [16, 2, WO],
+  [11, 3, WO], [12, 3, WH], [13, 3, WM], [14, 3, WM], [15, 3, WM], [16, 3, WO],
+  [12, 4, WO], [13, 4, WM], [14, 4, WM], [15, 4, WO],
+  [13, 5, WO], [14, 5, WO],
+  // Offset back wing flaring behind
+  [17, 1, WO], [18, 1, WO],
+  [16, 2, WO], [17, 2, WM], [18, 2, WB], [19, 2, WO],
+  [16, 3, WO], [17, 3, WB], [18, 3, WB], [19, 3, WO],
+  [16, 4, WO], [17, 4, WB], [18, 4, WO],
+  [15, 5, WO], [16, 5, WO],
 ];
 
 export function SwarmGlyph({ className, active = false }: SwarmGlyphProps) {
@@ -113,44 +133,73 @@ export function SwarmGlyph({ className, active = false }: SwarmGlyphProps) {
         aria-hidden
         className="h-full w-full overflow-visible"
       >
-        {active ? (
-          <style>{`
-            @keyframes sw-flap-a { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
-            @keyframes sw-flap-b { 0%, 49% { opacity: 0; } 50%, 100% { opacity: 1; } }
-            @media (prefers-reduced-motion: reduce) {
-              .sw-wing-a { animation: none !important; opacity: 1 !important; }
-              .sw-wing-b { animation: none !important; opacity: 0 !important; }
-            }
-          `}</style>
-        ) : null}
-        <g>
-          {BODY_PIXELS.map(([x, y, fill], idx) => (
-            <rect key={idx} x={x} y={y} width="1" height="1" fill={fill} />
-          ))}
-          {eyePixels.map(([x, y, fill], idx) => (
-            <rect key={`e-${idx}`} x={x} y={y} width="1" height="1" fill={fill} />
-          ))}
-          {!active
-            ? SLEEP_Z.map(([x, y, fill], idx) => (
-                <rect key={`z-${idx}`} x={x} y={y} width="1" height="1" fill={fill} />
-              ))
-            : null}
-        </g>
+        <style>{`
+          @keyframes sw-flap-a { 0%, 49% { opacity: 1; } 50%, 100% { opacity: 0; } }
+          @keyframes sw-flap-b { 0%, 49% { opacity: 0; } 50%, 100% { opacity: 1; } }
+          @keyframes sw-hover {
+            0%, 100% { transform: translateY(0px) rotate(-7deg); }
+            50% { transform: translateY(-1.4px) rotate(-10deg); }
+          }
+          @keyframes sw-breathe {
+            0%, 100% { transform: translateY(0px) rotate(-4deg); }
+            50% { transform: translateY(-0.6px) rotate(-3deg); }
+          }
+          @keyframes sw-z-float {
+            0%, 100% { transform: translate(0px, 0px); opacity: 0.45; }
+            50% { transform: translate(0.7px, -1.2px); opacity: 0.95; }
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .sw-wing-a { animation: none !important; opacity: 1 !important; }
+            .sw-wing-b { animation: none !important; opacity: 0 !important; }
+            .sw-bee-active { animation: none !important; transform: rotate(-7deg) !important; }
+            .sw-bee-idle { animation: none !important; transform: rotate(-4deg) !important; }
+            .sw-sleep-z { animation: none !important; opacity: 0.75 !important; }
+          }
+        `}</style>
         <g
-          className="sw-wing-a"
-          style={active ? { animation: "sw-flap-a 0.24s steps(1, end) infinite" } : undefined}
+          className={active ? "sw-bee-active" : "sw-bee-idle"}
+          style={{
+            transformOrigin: "11px 10px",
+            transform: active ? "rotate(-7deg)" : "rotate(-4deg)",
+            animation: active
+              ? "sw-hover 1.3s ease-in-out infinite"
+              : "sw-breathe 2.8s ease-in-out infinite",
+          }}
         >
-          {WING_REST.map(([x, y, fill], idx) => (
-            <rect key={idx} x={x} y={y} width="1" height="1" fill={fill} />
-          ))}
-        </g>
-        {active ? (
-          <g
-            className="sw-wing-b"
-            style={{ opacity: 0, animation: "sw-flap-b 0.24s steps(1, end) infinite" }}
-          >
-            {WING_UP.map(([x, y, fill], idx) => (
+          <g>
+            {BODY_PIXELS.map(([x, y, fill], idx) => (
               <rect key={idx} x={x} y={y} width="1" height="1" fill={fill} />
+            ))}
+            {eyePixels.map(([x, y, fill], idx) => (
+              <rect key={`e-${idx}`} x={x} y={y} width="1" height="1" fill={fill} />
+            ))}
+          </g>
+          <g
+            className="sw-wing-a"
+            style={active ? { animation: "sw-flap-a 0.20s steps(1, end) infinite" } : undefined}
+          >
+            {WING_REST.map(([x, y, fill], idx) => (
+              <rect key={idx} x={x} y={y} width="1" height="1" fill={fill} />
+            ))}
+          </g>
+          {active ? (
+            <g
+              className="sw-wing-b"
+              style={{ opacity: 0, animation: "sw-flap-b 0.20s steps(1, end) infinite" }}
+            >
+              {WING_UP.map(([x, y, fill], idx) => (
+                <rect key={idx} x={x} y={y} width="1" height="1" fill={fill} />
+              ))}
+            </g>
+          ) : null}
+        </g>
+        {!active ? (
+          <g
+            className="sw-sleep-z"
+            style={{ animation: "sw-z-float 2.2s ease-in-out infinite" }}
+          >
+            {SLEEP_Z.map(([x, y, fill], idx) => (
+              <rect key={`z-${idx}`} x={x} y={y} width="1" height="1" fill={fill} />
             ))}
           </g>
         ) : null}
