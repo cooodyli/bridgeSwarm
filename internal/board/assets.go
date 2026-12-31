@@ -19,9 +19,8 @@ var staticRoutes = map[string]staticAsset{
 	"/":           {file: "assets/index.html", contentType: "text/html; charset=utf-8"},
 	"/index.html": {file: "assets/index.html", contentType: "text/html; charset=utf-8"},
 	"/styles.css": {file: "assets/styles.css", contentType: "text/css; charset=utf-8"},
+	"/bees.js":    {file: "assets/bees.js", contentType: "application/javascript; charset=utf-8"},
 	"/app.js":     {file: "assets/app.js", contentType: "application/javascript; charset=utf-8"},
-	"/hive.js":    {file: "assets/hive.js", contentType: "application/javascript; charset=utf-8"},
-	"/hive.css":   {file: "assets/hive.css", contentType: "text/css; charset=utf-8"},
 }
 
 type cachedAsset struct {

@@ -444,7 +444,9 @@ type ViewSnapshot struct {
 type RawFiles struct {
 	Members string `json:"members"`
 	Board   string `json:"board"`
-	View    string `json:"view"`
+	Plan    string `json:"plan,omitempty"`
+	Swarm   string `json:"swarm,omitempty"`
+	View    string `json:"view,omitempty"`
 }
 
 type NarratorSnapshot struct {
@@ -882,10 +884,14 @@ func (s *Server) buildSnapshot(ctx context.Context, loc SwarmLocation, convID, v
 func readRawFiles(loc SwarmLocation) *RawFiles {
 	membersBytes, _ := os.ReadFile(filepath.Join(loc.SwarmDir, "members.json"))
 	boardBytes, _ := os.ReadFile(filepath.Join(loc.SwarmDir, "board.jsonl"))
+	planBytes, _ := readLimitedFile(filepath.Join(loc.SwarmDir, "plan.json"), viewMaxBytes)
+	swarmBytes, _ := readLimitedFile(filepath.Join(loc.SwarmDir, "swarm.json"), viewMaxBytes)
 	viewBytes, _ := readLimitedFile(filepath.Join(loc.SwarmDir, "view.json"), viewMaxBytes)
 	return &RawFiles{
 		Members: string(membersBytes),
 		Board:   string(boardBytes),
+		Plan:    string(planBytes),
+		Swarm:   string(swarmBytes),
 		View:    string(viewBytes),
 	}
 }

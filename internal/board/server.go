@@ -192,9 +192,17 @@ func (s *Server) handleSwarms(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func querySwarmID(r *http.Request) string {
+	q := r.URL.Query()
+	if id := q.Get("conversationId"); id != "" {
+		return id
+	}
+	return q.Get("id")
+}
+
 func (s *Server) handleSwarm(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	convID := q.Get("conversationId")
+	convID := querySwarmID(r)
 	if !isValidSwarmID(convID) {
 		var cid *string
 		if convID != "" {
@@ -251,7 +259,7 @@ func (s *Server) handleSwarm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmStall(w http.ResponseWriter, r *http.Request) {
-	convID := r.URL.Query().Get("conversationId")
+	convID := querySwarmID(r)
 	if !isValidSwarmID(convID) {
 		var cid *string
 		if convID != "" {
@@ -283,7 +291,7 @@ func (s *Server) handleSwarmStall(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSwarmRaw(w http.ResponseWriter, r *http.Request) {
-	convID := r.URL.Query().Get("conversationId")
+	convID := querySwarmID(r)
 	if !isValidSwarmID(convID) {
 		var cid *string
 		if convID != "" {
@@ -316,7 +324,7 @@ func (s *Server) handleSwarmRaw(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleSwarmMessages(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	convID := q.Get("conversationId")
+	convID := querySwarmID(r)
 	if !isValidSwarmID(convID) {
 		var cid *string
 		if convID != "" {

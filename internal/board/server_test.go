@@ -297,15 +297,12 @@ func TestPreloadAndStaticAssets(t *testing.T) {
 	}{
 		{"/", "text/html", `data-tab="members"`},
 		{"/index.html", "text/html", `id="ov-flow-card"`},
+		{"/bees.js", "application/javascript", "BridgeBees"},
 		{"/app.js", "application/javascript", "renderOverviewFlow"},
 		{"/app.js", "application/javascript", "ovf-model-pill"},
-		{"/app.js", "application/javascript", "positionCustomMenu"},
-		{"/hive.js", "application/javascript", "beeFrameSrc"},
 		{"/styles.css", "text/css", ".mt-branches"},
 		{"/styles.css", "text/css", ".chat-av-prov"},
-		{"/styles.css", "text/css", ".flow-strand"},
 		{"/styles.css", "text/css", ".to-pill"},
-		{"/hive.css", "text/css", "#tab-team.flow-on"},
 	} {
 		r := httptest.NewRequest(http.MethodGet, tc.path, nil)
 		w := httptest.NewRecorder()
