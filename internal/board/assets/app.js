@@ -482,7 +482,10 @@
       if (Array.isArray(th?.tasks)) th.tasks.forEach(addName);
     }
     Object.keys(planTasks).forEach(addName);
-    list.forEach((m) => addName(m.name));
+    // Only fall back to scanning roster workers when plan.json defines no explicit tasks.
+    if (!orderedNames.length) {
+      list.forEach((m) => addName(m.name));
+    }
 
     const itemsByName = new Map();
     const items = orderedNames.map((name) => {
@@ -519,7 +522,8 @@
         }
       }
       if (gItems.length) {
-        groups.push({ id: th.id || th.title, title: th.title, goal: th.goal || '', items: gItems });
+        const desc = th.goal || th.summary || th.description || '';
+        groups.push({ id: th.id || th.title, title: th.title, goal: String(desc).trim(), items: gItems });
       }
     }
     const leftovers = items.filter((it) => !placed.has(it.name));
@@ -1172,6 +1176,21 @@
     }
   }
 
+  function renderAssigneePill(it, source = '') {
+    const m = it.member;
+    const beeSrc = Bees.beeSrc(it.name, it.isWorking ? 'working' : (it.isKilled ? 'killed' : 'waiting'), 0, false);
+    const hasProv = Boolean(m && (m.model || m.driver || source));
+    const prov = hasProv ? Bees.classifyProvider(m.model, m.driver, source) : null;
+    const provBadge = prov
+      ? `<span class="tk-assignee-prov" title="${esc(prov.label + (m.model ? ' · ' + m.model : ''))}">${Bees.providerIconSvg(prov.cls, 9)}</span>`
+      : '';
+    return `<span class="tk-assignee" title="@${esc(it.name)}">` +
+      `<img class="tk-assignee-bee" src="${beeSrc}" width="18" height="15" alt="">` +
+      `<span class="tk-assignee-name">${esc(it.name)}</span>` +
+      `${provBadge}` +
+      `</span>`;
+  }
+
   function renderOverviewSummary() {
     const el = $('ov-summary');
     const s = state.snap;
@@ -1182,14 +1201,15 @@
       return;
     }
     const openKey = [...state.ovOpenAcc].sort().join(',');
-    const key = `${openKey}|${data.done}/${data.total}|${data.items.map((i) => `${i.name}:${i.status}:${i.title}`).join(',')}`;
+    const key = `${openKey}|${data.done}/${data.total}|${data.active}|${data.items.map((i) => `${i.name}:${i.status}:${i.title}`).join(',')}`;
     if (key === state.lastSummaryKey && el.children.length > 0) return;
     state.lastSummaryKey = key;
 
-    const chevron = '<svg class="ov-acc-chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+    const chevronDown = '<svg class="ov-acc-chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+    const chevronRight = '<svg class="ov-th-chev" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"/></svg>';
+    const src = s.origin || '';
 
     const renderAccItem = (it) => {
-      const beeSrc = Bees.beeSrc(it.name, it.isWorking ? 'working' : (it.isKilled ? 'killed' : 'waiting'), 0, false);
       const stIco = it.status === 'active'
         ? '<span class="tk-st-ico is-active"><span class="work-spin"></span></span>'
         : (it.status === 'done'
@@ -1197,32 +1217,54 @@
             : '<span class="tk-st-ico is-waiting"><span class="tk-dot"></span></span>');
       return `<div class="ov-acc-row">` +
         `<span class="ov-acc-row-left">${stIco}<span class="ov-acc-title">${esc(it.title)}</span></span>` +
-        `<span class="tk-assignee"><img class="tk-assignee-bee" src="${beeSrc}" width="16" height="16" alt=""><span class="tk-assignee-name">${esc(it.name)}</span></span>` +
+        `${renderAssigneePill(it, src)}` +
         `</div>`;
     };
 
+    const allDone = data.total > 0 && data.done >= data.total;
+    const summaryIco = allDone
+      ? `<span class="ov-tasks-ico is-done" aria-hidden="true">${ICON_CHECK}</span>`
+      : (data.active > 0
+          ? '<span class="ov-tasks-ico is-active" aria-hidden="true"><span class="work-spin"></span></span>'
+          : '<span class="ov-tasks-ico is-waiting" aria-hidden="true"><span class="tk-dot"></span></span>');
+
     const allOpen = state.ovOpenAcc.has('__all_tasks');
-    let html = `<section class="ov-acc${allOpen ? ' open' : ''}" data-acc-id="__all_tasks">` +
+    let html = `<section class="ov-acc ov-tasks-bar${allOpen ? ' open' : ''}" data-acc-id="__all_tasks">` +
       `<button type="button" class="ov-acc-btn" data-toggle-acc="__all_tasks" aria-expanded="${allOpen}">` +
-      `<span>${data.done} of ${data.total} tasks done</span>` +
-      `<span class="ov-acc-meta">${data.active > 0 ? `${data.active} running` : 'All settled'}${chevron}</span>` +
+      `<span class="ov-tasks-left">${summaryIco}<span class="ov-tasks-text"><strong>${data.done} of ${data.total}</strong> <span>tasks done</span></span></span>` +
+      `<span class="ov-acc-meta">${chevronDown}</span>` +
       `</button>` +
       (allOpen ? `<div class="ov-acc-body">${data.items.map(renderAccItem).join('')}</div>` : '') +
       `</section>`;
 
-    if (data.groups.length > 1 || (data.groups.length === 1 && data.groups[0].id !== '__other')) {
-      for (const g of data.groups) {
+    const realThreads = data.groups.filter((g) => g.id !== '__other');
+    const threadList = realThreads.length > 0 ? data.groups : [];
+    if (threadList.length > 0) {
+      html += `<div class="ov-threads-wrap"><div class="ov-sec-heading">Threads</div>`;
+      for (const g of threadList) {
         const gid = `th:${g.id}`;
         const isOpen = state.ovOpenAcc.has(gid);
         const gDone = g.items.filter((x) => x.status === 'done').length;
-        html += `<section class="ov-acc${isOpen ? ' open' : ''}" data-acc-id="${esc(gid)}">` +
-          `<button type="button" class="ov-acc-btn" data-toggle-acc="${esc(gid)}" aria-expanded="${isOpen}">` +
-          `<span>${esc(g.title)}</span>` +
-          `<span class="ov-acc-meta">${gDone}/${g.items.length}${chevron}</span>` +
+        const gActive = g.items.filter((x) => x.status === 'active').length;
+        const gPct = g.items.length > 0 ? Math.round((gDone / g.items.length) * 100) : 0;
+        const thState = gActive > 0 ? 'running' : (gDone >= g.items.length ? 'done' : 'waiting');
+        const thStateLabel = thState === 'running' ? 'Running' : (thState === 'done' ? 'Done' : 'Waiting');
+        html += `<section class="ov-acc ov-th-card${isOpen ? ' open' : ''}" data-acc-id="${esc(gid)}">` +
+          `<button type="button" class="ov-th-btn" data-toggle-acc="${esc(gid)}" aria-expanded="${isOpen}">` +
+          `<div class="ov-th-left">` +
+          `<div class="ov-th-row1"><span class="ov-th-dot is-${thState}" aria-hidden="true"></span><span class="ov-th-title">${esc(g.title)}</span><span class="ov-th-state">${thStateLabel}</span></div>` +
+          (g.goal ? `<div class="ov-th-desc">${esc(g.goal)}</div>` : '') +
+          `</div>` +
+          `<div class="ov-th-right">` +
+          `<span class="ov-th-prog"><span class="ov-th-prog-fill is-${thState}" style="width:${gPct}%"></span></span>` +
+          `<span class="ov-th-ratio">${gDone}/${g.items.length}</span>` +
+          `${chevronRight}` +
+          `</div>` +
           `</button>` +
           (isOpen ? `<div class="ov-acc-body">${g.items.map(renderAccItem).join('')}</div>` : '') +
           `</section>`;
       }
+      html += `</div>`;
     }
     el.innerHTML = html;
   }
@@ -1300,7 +1342,7 @@
         `${stIcon}` +
         `<div class="tk-row-main">` +
         `<div class="tk-row-top"><span class="tk-title">${esc(it.title)}</span>` +
-        `<span class="tk-assignee" title="@${esc(it.name)}"><img class="tk-assignee-bee" src="${beeSrc}" width="16" height="16" alt=""><span class="tk-assignee-name">${esc(it.name)}</span></span></div>` +
+        `${renderAssigneePill(it, s.origin || '')}</div>` +
         (it.excerpt ? `<div class="tk-excerpt">${esc(it.excerpt)}</div>` : '') +
         `<div class="tk-row-foot"><div>${wsTag}</div><div class="tk-row-actions">${seqBtn}${openBtn}${boardBtn}</div></div>` +
         `</div></div>`;
