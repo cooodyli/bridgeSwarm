@@ -277,3 +277,161 @@ func TestDualSourceDiscoveryAndAutoSelectLatest(t *testing.T) {
 		t.Fatalf("expected auto-selected latest %q, got %q", agyID, latest.SwarmID)
 	}
 }
+
+func TestViewportExactHeightAndBoardAutoFollow(t *testing.T) {
+	dataRoot := t.TempDir()
+	seedDemoSwarm(t, dataRoot, "many-msgs")
+
+	store := swarm.NewStore(dataRoot, "many-msgs")
+	for i := 4; i <= 30; i++ {
+		if _, err := store.AppendMessage(swarm.BoardMessage{
+			Agent: "backend",
+			Text:  "progress update message number " + string(rune('A'+(i%26))),
+		}); err != nil {
+			t.Fatalf("append msg %d: %v", i, err)
+		}
+	}
+
+	target, err := ResolveSwarmDir(dataRoot, "many-msgs", []string{})
+	if err != nil {
+		t.Fatalf("ResolveSwarmDir: %v", err)
+	}
+	snap, err := LoadEnrichedSnapshot(context.Background(), target, nil)
+	if err != nil {
+		t.Fatalf("LoadEnrichedSnapshot: %v", err)
+	}
+
+	const h = 30
+	m := NewModel(context.Background(), target, snap, Options{Width: 100, Height: h, Tab: "board"})
+
+	// Verify ALL 5 tabs output exact height lines with header on line 1.
+	for _, tab := range []Tab{TabOverview, TabTasks, TabBoard, TabMembers, TabRaw} {
+		m.activeTab = tab
+		view := m.View()
+		lines := strings.Split(view, "\n")
+		if len(lines) != h {
+			t.Fatalf("tab %d: expected exact %d lines, got %d", tab, h, len(lines))
+		}
+		if !strings.Contains(lines[0], "Demo Watch Swarm") {
+			t.Fatalf("tab %d: expected header on line 1, got %q", tab, lines[0])
+		}
+	}
+
+	// Verify Board defaults to boardFollow=true showing the latest message (#30), not #1.
+	m.activeTab = TabBoard
+	if !m.boardFollow {
+		t.Fatalf("expected boardFollow=true by default")
+	}
+	boardLatest := m.View()
+	if !strings.Contains(boardLatest, "#30") {
+		t.Fatalf("expected latest message #30 visible by default on Board:\n%s", boardLatest)
+	}
+	if strings.Contains(boardLatest, "#1 ") {
+		t.Fatalf("expected oldest message #1 scrolled off top when following latest")
+	}
+
+	// Pressing 'g' jumps to top (#1) and disables boardFollow.
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'g'}})
+	if m.boardFollow || m.scrollY != 0 {
+		t.Fatalf("expected boardFollow=false scrollY=0 after 'g', got follow=%v scrollY=%d", m.boardFollow, m.scrollY)
+	}
+	boardTop := m.View()
+	if !strings.Contains(boardTop, "#1 ") {
+		t.Fatalf("expected #1 visible after pressing 'g':\n%s", boardTop)
+	}
+
+	// Pressing 'G' re-enables boardFollow and jumps back to #30.
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'G'}})
+	if !m.boardFollow {
+		t.Fatalf("expected boardFollow=true after 'G'")
+	}
+	if !strings.Contains(m.View(), "#30") {
+		t.Fatalf("expected #30 visible after pressing 'G'")
+	}
+
+	// Pressing 'k' from follow mode disables boardFollow smoothly near the bottom.
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'k'}})
+	if m.boardFollow {
+		t.Fatalf("expected boardFollow=false after scrolling up with 'k'")
+	}
+}
+
+func TestMouseTabClickAndWheelScroll(t *testing.T) {
+	dataRoot := t.TempDir()
+	seedDemoSwarm(t, dataRoot, "mouse-test")
+
+	store := swarm.NewStore(dataRoot, "mouse-test")
+	for i := 4; i <= 25; i++ {
+		if _, err := store.AppendMessage(swarm.BoardMessage{
+			Agent: "backend",
+			Text:  "mouse scroll message",
+		}); err != nil {
+			t.Fatalf("append msg %d: %v", i, err)
+		}
+	}
+
+	target, err := ResolveSwarmDir(dataRoot, "mouse-test", []string{})
+	if err != nil {
+		t.Fatalf("ResolveSwarmDir: %v", err)
+	}
+	snap, err := LoadEnrichedSnapshot(context.Background(), target, nil)
+	if err != nil {
+		t.Fatalf("LoadEnrichedSnapshot: %v", err)
+	}
+
+	m := NewModel(context.Background(), target, snap, Options{Width: 100, Height: 28, Tab: "overview"})
+	// Initial render populates m.tabHits.
+	_ = m.View()
+	if len(m.tabHits) != 5 {
+		t.Fatalf("expected 5 tab hit boxes, got %d", len(m.tabHits))
+	}
+
+	// Click [3] Board tab (index 2).
+	boardHit := m.tabHits[2]
+	m.Update(tea.MouseMsg{
+		X:      boardHit.startX + 2,
+		Y:      boardHit.row,
+		Button: tea.MouseButtonLeft,
+		Action: tea.MouseActionPress,
+	})
+	if m.activeTab != TabBoard {
+		t.Fatalf("expected activeTab=TabBoard after clicking tab [3], got %d", m.activeTab)
+	}
+
+	// Render Board to populate boardTotalLines & lastBodyH.
+	_ = m.View()
+	if !m.boardFollow {
+		t.Fatalf("expected boardFollow=true initially on Board")
+	}
+
+	// Mouse wheel up scrolls up by 3 lines and disables boardFollow.
+	m.Update(tea.MouseMsg{
+		Button: tea.MouseButtonWheelUp,
+		Action: tea.MouseActionPress,
+	})
+	if m.boardFollow {
+		t.Fatalf("expected boardFollow=false after MouseButtonWheelUp")
+	}
+	scrollAfterUp := m.scrollY
+
+	// Mouse wheel down scrolls back down by 3 lines and re-enables boardFollow at bottom.
+	m.Update(tea.MouseMsg{
+		Button: tea.MouseButtonWheelDown,
+		Action: tea.MouseActionPress,
+	})
+	if !m.boardFollow || m.scrollY < scrollAfterUp {
+		t.Fatalf("expected boardFollow=true after scrolling back to bottom, got follow=%v scrollY=%d (was %d)", m.boardFollow, m.scrollY, scrollAfterUp)
+	}
+
+	// Click [4] Members tab (index 3).
+	membersHit := m.tabHits[3]
+	m.Update(tea.MouseMsg{
+		X:      membersHit.startX + 1,
+		Y:      membersHit.row,
+		Button: tea.MouseButtonLeft,
+		Action: tea.MouseActionPress,
+	})
+	if m.activeTab != TabMembers {
+		t.Fatalf("expected activeTab=TabMembers after clicking tab [4], got %d", m.activeTab)
+	}
+}

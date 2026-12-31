@@ -75,6 +75,13 @@ type (
 	}
 )
 
+type tabHit struct {
+	tab    Tab
+	row    int
+	startX int
+	endX   int
+}
+
 // Model implements tea.Model for the 5-tab Bubble Tea + Lip Gloss swarm watcher.
 type Model struct {
 	ctx        context.Context
@@ -91,6 +98,7 @@ type Model struct {
 	height int
 
 	activeTab Tab
+	tabHits   []tabHit
 	scrollY   int
 
 	// Overview state
@@ -105,8 +113,11 @@ type Model struct {
 	tasksByThread bool // false = Status (Running -> Waiting -> Done), true = Thread (plan.threads)
 
 	// Board state
-	searchMode  bool
-	searchQuery string
+	boardFollow     bool
+	boardTotalLines int
+	lastBodyH       int
+	searchMode      bool
+	searchQuery     string
 
 	// Raw state
 	rawShowBoard bool // false = members.json, true = board.jsonl
@@ -128,17 +139,18 @@ func NewModel(ctx context.Context, target DiscoveredSwarm, snap *swarm.SwarmSnap
 	}
 	rawMembers, rawBoard := readRawFiles(target.Dir)
 	return &Model{
-		ctx:        ctx,
-		target:     target,
-		liveStatus: opts.LiveStatus,
-		interval:   interval,
-		snap:       snap,
-		rawMembers: rawMembers,
-		rawBoard:   rawBoard,
-		width:      w,
-		height:     h,
-		activeTab:  ParseTab(opts.Tab),
-		pulsePhase: 0.45,
+		ctx:         ctx,
+		target:      target,
+		liveStatus:  opts.LiveStatus,
+		interval:    interval,
+		snap:        snap,
+		rawMembers:  rawMembers,
+		rawBoard:    rawBoard,
+		width:       w,
+		height:      h,
+		activeTab:   ParseTab(opts.Tab),
+		pulsePhase:  0.45,
+		boardFollow: true,
 	}
 }
 
@@ -172,7 +184,7 @@ func Run(ctx context.Context, opts Options) error {
 		return err
 	}
 
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx), tea.WithOutput(opts.Out))
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx), tea.WithOutput(opts.Out))
 	_, err = p.Run()
 	return err
 }
@@ -301,6 +313,33 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		return m.handleKey(msg)
+
+	case tea.MouseMsg:
+		return m.handleMouse(msg)
+	}
+	return m, nil
+}
+
+func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		m.scrollBy(-3)
+		return m, nil
+	case tea.MouseButtonWheelDown:
+		m.scrollBy(3)
+		return m, nil
+	case tea.MouseButtonLeft:
+		if msg.Action == tea.MouseActionPress {
+			for _, hit := range m.tabHits {
+				if msg.Y == hit.row && msg.X >= hit.startX && msg.X <= hit.endX {
+					if m.activeTab != hit.tab {
+						m.activeTab = hit.tab
+						m.scrollY = 0
+					}
+					return m, nil
+				}
+			}
+		}
 	}
 	return m, nil
 }
@@ -367,17 +406,25 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	// Scrolling.
 	case "j", "down":
-		m.scrollY++
+		m.scrollBy(1)
 	case "k", "up":
-		if m.scrollY > 0 {
-			m.scrollY--
+		m.scrollBy(-1)
+	case "pgdown", "ctrl+d":
+		step := maxInt(6, m.lastBodyH/2)
+		m.scrollBy(step)
+	case "pgup", "ctrl+u":
+		step := maxInt(6, m.lastBodyH/2)
+		m.scrollBy(-step)
+	case "g":
+		m.scrollY = 0
+		if m.activeTab == TabBoard {
+			m.boardFollow = false
 		}
-	case "pgdown":
-		m.scrollY += 8
-	case "pgup":
-		m.scrollY -= 8
-		if m.scrollY < 0 {
-			m.scrollY = 0
+	case "G":
+		if m.activeTab == TabBoard {
+			m.boardFollow = true
+		} else {
+			m.scrollY = 1 << 20
 		}
 
 	// Overview controls.
@@ -467,6 +514,32 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
+func (m *Model) scrollBy(delta int) {
+	if m.activeTab == TabBoard {
+		maxScroll := maxInt(0, m.boardTotalLines-maxInt(1, m.lastBodyH))
+		if m.boardFollow {
+			if delta < 0 {
+				m.boardFollow = false
+				m.scrollY = maxInt(0, maxScroll+delta)
+			}
+			return
+		}
+		m.scrollY += delta
+		if m.scrollY < 0 {
+			m.scrollY = 0
+		}
+		if m.scrollY >= maxScroll {
+			m.scrollY = maxScroll
+			m.boardFollow = true
+		}
+		return
+	}
+	m.scrollY += delta
+	if m.scrollY < 0 {
+		m.scrollY = 0
+	}
+}
+
 func (m *Model) msgCount() int {
 	if m.snap == nil {
 		return 0
@@ -484,8 +557,8 @@ func (m *Model) View() string {
 		w = 56
 	}
 	h := m.height
-	if h < 18 {
-		h = 18
+	if h < 12 {
+		h = 12
 	}
 
 	header := m.renderHeader(w)
@@ -493,10 +566,11 @@ func (m *Model) View() string {
 
 	headerLines := strings.Count(header, "\n") + 1
 	footerLines := strings.Count(footer, "\n") + 1
-	bodyH := h - headerLines - footerLines - 2
-	if bodyH < 8 {
-		bodyH = 8
+	bodyH := h - headerLines - footerLines
+	if bodyH < 4 {
+		bodyH = 4
 	}
+	m.lastBodyH = bodyH
 
 	var body string
 	switch m.activeTab {
@@ -511,6 +585,10 @@ func (m *Model) View() string {
 	case TabRaw:
 		body = m.renderRaw(w, bodyH)
 	}
+
+	// Strictly pin body to exact bodyH lines so View() ALWAYS outputs exact h lines
+	// with header pinned at row 1 and footer pinned at the last row.
+	body = fitExactHeight(body, bodyH)
 
 	return header + "\n" + body + "\n" + footer
 }
@@ -556,15 +634,30 @@ func (m *Model) renderHeader(w int) string {
 		{TabRaw, "[5] Raw"},
 	}
 
+	sep := "  ·  "
+	sepW := lipgloss.Width(sep)
 	var tabParts []string
-	for _, t := range tabs {
+	m.tabHits = m.tabHits[:0]
+	curX := 0
+	for i, t := range tabs {
+		if i > 0 {
+			curX += sepW
+		}
+		wTab := lipgloss.Width(t.label)
+		m.tabHits = append(m.tabHits, tabHit{
+			tab:    t.tab,
+			row:    1,
+			startX: curX,
+			endX:   curX + wTab - 1,
+		})
+		curX += wTab
 		if t.tab == m.activeTab {
 			tabParts = append(tabParts, styleTabActive.Render(t.label))
 		} else {
 			tabParts = append(tabParts, styleTabInactive.Render(t.label))
 		}
 	}
-	line2 := strings.Join(tabParts, styleMuted.Render("  ·  "))
+	line2 := strings.Join(tabParts, styleMuted.Render(sep))
 	divider := lipgloss.NewStyle().Foreground(colorBorder).Render(strings.Repeat("─", w))
 
 	return line1 + "\n" + line2 + "\n" + divider
@@ -589,7 +682,11 @@ func (m *Model) renderFooter(w int) string {
 		if m.searchMode {
 			hints = fmt.Sprintf("Search: %s_  (Enter apply · Esc clear)", m.searchQuery)
 		} else {
-			hints = "1-5/Tab switch · / search · j/k scroll · q quit"
+			followState := "off"
+			if m.boardFollow {
+				followState = "on"
+			}
+			hints = fmt.Sprintf("1-5/Tab switch · / search · j/k/PgUp/PgDn scroll · g top · G latest (%s) · q quit", followState)
 		}
 	case TabMembers:
 		hints = "1-5/Tab switch · j/k scroll · q quit"
@@ -647,8 +744,8 @@ func (m *Model) renderOverview(w, bodyH int) string {
 
 	// 2. Middle 360° Omnidirectional Braille Topology Canvas.
 	topoH := bodyH - goalH - tickerH
-	if topoH < 10 {
-		topoH = 10
+	if topoH < 4 {
+		topoH = 4
 	}
 	topo := RenderTopology(TopologyRenderParams{
 		Snapshot:      m.snap,
@@ -829,7 +926,7 @@ func (m *Model) renderBoard(w, bodyH int) string {
 	}
 
 	queryLower := strings.ToLower(strings.TrimSpace(m.searchQuery))
-	bubbleW := minInt(w-8, maxInt(40, int(float64(w)*0.78)))
+	bubbleW := minInt(w-4, maxInt(40, int(float64(w)*0.78)))
 
 	shown := 0
 	for _, msg := range m.snap.Messages {
@@ -876,7 +973,17 @@ func (m *Model) renderBoard(w, bodyH int) string {
 	if shown == 0 {
 		lines = append(lines, styleMuted.Render("  (no matching board messages)"))
 	}
-	return viewportSlice(lines, m.scrollY, bodyH)
+	// Trim trailing blank spacer line so the newest message sits cleanly above the footer.
+	for len(lines) > 1 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+
+	m.boardTotalLines = len(lines)
+	scrollPos := m.scrollY
+	if m.boardFollow {
+		scrollPos = maxInt(0, len(lines)-bodyH)
+	}
+	return viewportSlice(lines, scrollPos, bodyH)
 }
 
 var mentionTokenRe = regexp.MustCompile(`@[a-zA-Z0-9][a-zA-Z0-9_-]*`)
@@ -1105,6 +1212,20 @@ func latestMessageByAgent(msgs []swarm.BoardMessage) map[string]*swarm.BoardMess
 		out[cp.Agent] = &cp
 	}
 	return out
+}
+
+func fitExactHeight(s string, height int) string {
+	if height < 1 {
+		height = 1
+	}
+	lines := strings.Split(s, "\n")
+	if len(lines) > height {
+		lines = lines[:height]
+	}
+	for len(lines) < height {
+		lines = append(lines, "")
+	}
+	return strings.Join(lines, "\n")
 }
 
 func viewportSlice(lines []string, scrollY, height int) string {
