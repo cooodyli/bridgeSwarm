@@ -1045,44 +1045,64 @@ func (m *Model) renderHeader(w int) string {
 	}
 	line1 := topLeft + strings.Repeat(" ", gap) + topRight
 
-	// 5 tabs: [1] Overview · [2] Tasks (done/total) · [3] Board (N) · [4] Members (N) · [5] Raw
+	// 5 govmc-style borderless padded tabs (no brackets, no dot separators).
 	memberCount := len(m.snap.Members.Members)
 	tabs := []struct {
 		tab   Tab
 		label string
 	}{
-		{TabOverview, "[1] Overview"},
-		{TabTasks, fmt.Sprintf("[2] Tasks (%d/%d)", p.Done, p.Total)},
-		{TabBoard, fmt.Sprintf("[3] Board (%d)", totalMsgs)},
-		{TabMembers, fmt.Sprintf("[4] Members (%d)", memberCount)},
-		{TabRaw, "[5] Raw"},
+		{TabOverview, "1 Overview"},
+		{TabTasks, fmt.Sprintf("2 Tasks %d/%d", p.Done, p.Total)},
+		{TabBoard, fmt.Sprintf("3 Board %d", totalMsgs)},
+		{TabMembers, fmt.Sprintf("4 Members %d", memberCount)},
+		{TabRaw, "5 Raw"},
 	}
 
-	sep := "  ·  "
-	sepW := lipgloss.Width(sep)
 	var tabParts []string
 	m.tabHits = m.tabHits[:0]
 	curX := 0
+	activeStart, activeEnd := -1, -1
 	for i, t := range tabs {
 		if i > 0 {
-			curX += sepW
+			curX++ // 1-space gap
 		}
-		wTab := lipgloss.Width(t.label)
+		var rendered string
+		if t.tab == m.activeTab {
+			rendered = styleTabActive.Render(t.label)
+		} else {
+			rendered = styleTabInactive.Render(t.label)
+		}
+		wTab := lipgloss.Width(rendered)
 		m.tabHits = append(m.tabHits, tabHit{
 			tab:    t.tab,
 			row:    1,
 			startX: curX,
 			endX:   curX + wTab - 1,
 		})
-		curX += wTab
 		if t.tab == m.activeTab {
-			tabParts = append(tabParts, styleTabActive.Render(t.label))
-		} else {
-			tabParts = append(tabParts, styleTabInactive.Render(t.label))
+			activeStart = curX
+			activeEnd = curX + wTab - 1
 		}
+		curX += wTab
+		tabParts = append(tabParts, rendered)
 	}
-	line2 := strings.Join(tabParts, styleMuted.Render(sep))
-	divider := lipgloss.NewStyle().Foreground(colorBorder).Render(strings.Repeat("─", w))
+	line2 := strings.Join(tabParts, " ")
+
+	// Continuous hairline divider with the active tab's exact span highlighted in accent blue ━.
+	ruleStyle := lipgloss.NewStyle().Foreground(colorBorder)
+	barStyle := lipgloss.NewStyle().Foreground(colorTabActiveBar).Bold(true)
+	var divider string
+	if activeStart >= 0 && activeEnd >= activeStart && activeStart < w {
+		clampedEnd := minInt(activeEnd, w-1)
+		leftLen := activeStart
+		barLen := clampedEnd - activeStart + 1
+		rightLen := maxInt(0, w-clampedEnd-1)
+		divider = ruleStyle.Render(strings.Repeat("─", leftLen)) +
+			barStyle.Render(strings.Repeat("━", barLen)) +
+			ruleStyle.Render(strings.Repeat("─", rightLen))
+	} else {
+		divider = ruleStyle.Render(strings.Repeat("─", w))
+	}
 
 	return line1 + "\n" + line2 + "\n" + divider
 }
@@ -1138,15 +1158,19 @@ func (m *Model) renderTasksSubBar(w, row int) string {
 		{"tasks:status", "Status", !m.tasksByThread},
 		{"tasks:thread", "Thread", m.tasksByThread},
 	}
-	sep := "  ·  "
-	sepW := lipgloss.Width(sep)
 	var parts []string
 	curX := 0
 	for i, it := range items {
 		if i > 0 {
-			curX += sepW
+			curX++ // 1-space gap
 		}
-		iw := lipgloss.Width(it.label)
+		var rendered string
+		if it.active {
+			rendered = styleSubTabActive.Render(it.label)
+		} else {
+			rendered = styleSubTabInactive.Render(it.label)
+		}
+		iw := lipgloss.Width(rendered)
 		m.tasksSubTabHits = append(m.tasksSubTabHits, toolbarHit{
 			action: it.action,
 			row:    row,
@@ -1154,13 +1178,9 @@ func (m *Model) renderTasksSubBar(w, row int) string {
 			endX:   curX + iw - 1,
 		})
 		curX += iw
-		if it.active {
-			parts = append(parts, styleTabActive.Render(it.label))
-		} else {
-			parts = append(parts, styleTabInactive.Render(it.label))
-		}
+		parts = append(parts, rendered)
 	}
-	left := strings.Join(parts, styleMuted.Render(sep))
+	left := strings.Join(parts, " ")
 
 	p := m.snap.Progress
 	right := styleSub.Render(fmt.Sprintf("%d%% (%d/%d done)", p.Percent, p.Done, p.Total))
@@ -1173,15 +1193,19 @@ func (m *Model) renderTasksSubBar(w, row int) string {
 
 func (m *Model) renderRawSubBar(w, row int) string {
 	m.rawSubTabHits = m.rawSubTabHits[:0]
-	sep := "  ·  "
-	sepW := lipgloss.Width(sep)
 	var parts []string
 	curX := 0
 	for i, name := range rawFileNames {
 		if i > 0 {
-			curX += sepW
+			curX++ // 1-space gap
 		}
-		iw := lipgloss.Width(name)
+		var rendered string
+		if i == m.rawFileIdx {
+			rendered = styleSubTabActive.Render(name)
+		} else {
+			rendered = styleSubTabInactive.Render(name)
+		}
+		iw := lipgloss.Width(rendered)
 		m.rawSubTabHits = append(m.rawSubTabHits, toolbarHit{
 			action: fmt.Sprintf("raw:%d", i),
 			row:    row,
@@ -1189,17 +1213,13 @@ func (m *Model) renderRawSubBar(w, row int) string {
 			endX:   curX + iw - 1,
 		})
 		curX += iw
-		if i == m.rawFileIdx {
-			parts = append(parts, styleTabActive.Render(name))
-		} else {
-			parts = append(parts, styleTabInactive.Render(name))
-		}
+		parts = append(parts, rendered)
 	}
-	left := strings.Join(parts, styleMuted.Render(sep))
+	left := strings.Join(parts, " ")
 
 	exportLabel := "[↓ Export]"
 	openLabel := "[↗ Open Dir]"
-	btnStyle := lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+	btnStyle := lipgloss.NewStyle().Foreground(colorTabActiveBar).Bold(true)
 	rightW := lipgloss.Width(exportLabel) + 2 + lipgloss.Width(openLabel)
 	gap := w - curX - rightW
 	if gap < 2 {

@@ -22,6 +22,8 @@ var (
 	colorSubtle       = lipgloss.AdaptiveColor{Light: "#52525B", Dark: "#D4D4D8"}
 	colorText         = lipgloss.AdaptiveColor{Light: "#18181B", Dark: "#F4F4F5"}
 	colorAccent       = lipgloss.AdaptiveColor{Light: "#4F46E5", Dark: "#818CF8"}
+	colorTabActiveBg  = lipgloss.AdaptiveColor{Light: "#E5E7EB", Dark: "#252936"}
+	colorTabActiveBar = lipgloss.AdaptiveColor{Light: "#2563EB", Dark: "#60A5FA"}
 	colorReplay       = lipgloss.AdaptiveColor{Light: "#0369A1", Dark: "#38BDF8"}
 	colorPaused       = lipgloss.AdaptiveColor{Light: "#B45309", Dark: "#FBBF24"}
 
@@ -63,11 +65,23 @@ var (
 
 	styleTabActive = lipgloss.NewStyle().
 			Bold(true).
-			Foreground(colorAccent).
-			Underline(true)
+			Foreground(colorText).
+			Background(colorTabActiveBg).
+			Padding(0, 2)
 
 	styleTabInactive = lipgloss.NewStyle().
-				Foreground(colorMuted)
+				Foreground(colorMuted).
+				Padding(0, 2)
+
+	styleSubTabActive = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(colorTabActiveBar).
+				Background(colorTabActiveBg).
+				Padding(0, 2)
+
+	styleSubTabInactive = lipgloss.NewStyle().
+				Foreground(colorMuted).
+				Padding(0, 2)
 
 	styleLiveBadge = lipgloss.NewStyle().
 			Bold(true).
