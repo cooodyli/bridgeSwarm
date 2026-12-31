@@ -17,8 +17,8 @@
   const ICON_OPEN_THREAD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M10 2.5v11M5 6.5h2.5M5 9.5h2.5"/></svg>';
   const ICON_VIEW_BOARD = '<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.5h11a1 1 0 0 1 1 1v6.5a1 1 0 0 1-1 1H6l-3 2v-2h-.5a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M5 6.8h6M5 9.2h4"/></svg>';
   const ICON_CHECK = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.5 11.5 12.5 5"/></svg>';
-  const ICON_PLAY = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9.5 8.5 15.5 12l-6 3.5V8.5Z"/></svg>';
-  const ICON_PAUSE = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M10 9v6M14 9v6"/></svg>';
+  const ICON_PLAY = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>';
+  const ICON_PAUSE = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>';
 
   const params = new URLSearchParams(window.location.search || '');
   const initialTab = normalizeTab(params.get('tab'));
@@ -843,12 +843,8 @@
       repBtn.disabled = !all.length;
     }
     if (stepLbl) {
-      const dotCls = replaying
-        ? (ovFlow.playing ? 'ov-pulse-dot working' : 'ov-pulse-dot paused')
-        : 'ov-pulse-dot working';
       const stepText = `#${upto} / ${all.length}`;
-      const html = `<span class="${dotCls}"></span><span>${stepText}</span>`;
-      if (stepLbl.innerHTML !== html) stepLbl.innerHTML = html;
+      if (stepLbl.textContent !== stepText) stepLbl.textContent = stepText;
     }
     if (liveBtn) {
       liveBtn.classList.toggle('is-live', !replaying);
@@ -865,10 +861,11 @@
     const workingCount = list.filter((m) => !m.killed && m.status === 'working').length;
 
     if (pulseEl) {
-      const statusHtml = replaying
+      const statusText = replaying
         ? (ovFlow.playing ? 'Replaying' : 'Paused')
-        : (workingCount > 0 ? `${workingCount} working` : `${workers.filter((w) => doneSet.has(w.name) || w.killed).length}/${workers.length} done`);
-      if (pulseEl.textContent !== statusHtml) pulseEl.textContent = statusHtml;
+        : (workingCount > 0 ? `${workingCount} working` : '');
+      if (pulseEl.textContent !== statusText) pulseEl.textContent = statusText;
+      pulseEl.classList.toggle('hidden', !statusText);
     }
 
     // Count messages & pairwise edges
