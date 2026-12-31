@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -68,12 +70,18 @@ type (
 	animTickMsg   time.Time
 	replayTickMsg time.Time
 	snapshotMsg   struct {
-		snap       *swarm.SwarmSnapshot
-		rawMembers string
-		rawBoard   string
-		err        error
+		snap     *swarm.SwarmSnapshot
+		rawFiles [4]string
+		err      error
 	}
 )
+
+var rawFileNames = [4]string{
+	"members.json",
+	"board.jsonl",
+	"plan.json",
+	"swarm.json",
+}
 
 type tabHit struct {
 	tab    Tab
@@ -83,7 +91,7 @@ type tabHit struct {
 }
 
 type toolbarHit struct {
-	action string // "search", "from", "to", "clear", "latest"
+	action string // "search", "from", "to", "clear", "latest", "tasks:status", "tasks:thread", "raw:0..3", "raw:export", "raw:opendir"
 	row    int
 	startX int
 	endX   int
@@ -104,7 +112,7 @@ type tabCacheKey struct {
 	fromFilter      string
 	toFilter        string
 	tasksByThread   bool
-	rawShowBoard    bool
+	rawFileIdx      int
 	expandedVersion int
 	spinnerFrame    int
 }
@@ -118,8 +126,7 @@ type Model struct {
 
 	snap        *swarm.SwarmSnapshot
 	snapVersion int
-	rawMembers  string
-	rawBoard    string
+	rawFiles    [4]string // members.json, board.jsonl, plan.json, swarm.json
 	lastErr     error
 
 	width  int
@@ -128,6 +135,8 @@ type Model struct {
 	activeTab       Tab
 	tabHits         []tabHit
 	toolbarHits     []toolbarHit
+	tasksSubTabHits []toolbarHit
+	rawSubTabHits   []toolbarHit
 	scrollY         int
 	lastHeaderLines int
 	lastBodyH       int
@@ -163,8 +172,15 @@ type Model struct {
 	searchMode      bool
 	searchQuery     string
 
-	// Raw state
-	rawShowBoard bool // false = members.json, true = board.jsonl
+	// Raw state & injectable actions (for tests)
+	rawFileIdx int // 0=members.json, 1=board.jsonl, 2=plan.json, 3=swarm.json
+	exportDir  string
+	exportFn   func(destPath, content string) error
+	openDirFn  func(dir string) error
+
+	// Transient 3-second toast notification
+	toastText  string
+	toastUntil time.Time
 }
 
 // NewModel builds an initialized Bubble Tea Model for the given target and snapshot.
@@ -181,7 +197,6 @@ func NewModel(ctx context.Context, target DiscoveredSwarm, snap *swarm.SwarmSnap
 	if interval <= 0 {
 		interval = time.Second
 	}
-	rawMembers, rawBoard := readRawFiles(target.Dir)
 	return &Model{
 		ctx:             ctx,
 		target:          target,
@@ -189,8 +204,7 @@ func NewModel(ctx context.Context, target DiscoveredSwarm, snap *swarm.SwarmSnap
 		interval:        interval,
 		snap:            snap,
 		snapVersion:     1,
-		rawMembers:      rawMembers,
-		rawBoard:        rawBoard,
+		rawFiles:        readRawFiles(target.Dir),
 		width:           w,
 		height:          h,
 		activeTab:       ParseTab(opts.Tab),
@@ -198,6 +212,8 @@ func NewModel(ctx context.Context, target DiscoveredSwarm, snap *swarm.SwarmSnap
 		boardFollow:     true,
 		expandedSeqs:    make(map[int]bool),
 		lastHeaderLines: 3,
+		exportFn:        defaultAtomicWrite,
+		openDirFn:       defaultOpenDir,
 	}
 }
 
@@ -297,12 +313,10 @@ func (m *Model) replayCmd() tea.Cmd {
 func (m *Model) reloadSnapshotCmd() tea.Cmd {
 	return func() tea.Msg {
 		snap, err := LoadEnrichedSnapshot(m.ctx, m.target, m.liveStatus)
-		rawMembers, rawBoard := readRawFiles(m.target.Dir)
 		return snapshotMsg{
-			snap:       snap,
-			rawMembers: rawMembers,
-			rawBoard:   rawBoard,
-			err:        err,
+			snap:     snap,
+			rawFiles: readRawFiles(m.target.Dir),
+			err:      err,
 		}
 	}
 }
@@ -355,11 +369,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.snap.Head != msg.snap.Head ||
 			m.snap.Progress.Done != msg.snap.Progress.Done ||
 			m.snap.Progress.Working != msg.snap.Progress.Working ||
-			m.rawMembers != msg.rawMembers ||
-			m.rawBoard != msg.rawBoard
+			m.rawFiles != msg.rawFiles
 		m.snap = msg.snap
-		m.rawMembers = msg.rawMembers
-		m.rawBoard = msg.rawBoard
+		m.rawFiles = msg.rawFiles
 		if changed {
 			m.snapVersion++
 		}
@@ -394,6 +406,48 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 						m.scrollY = 0
 					}
 					return m, nil
+				}
+			}
+			// Clickable Tasks sub-tabs (Status | Thread).
+			if m.activeTab == TabTasks {
+				for _, th := range m.tasksSubTabHits {
+					if msg.Y == th.row && msg.X >= th.startX && msg.X <= th.endX {
+						switch th.action {
+						case "tasks:status":
+							m.tasksByThread = false
+							m.scrollY = 0
+						case "tasks:thread":
+							m.tasksByThread = true
+							m.scrollY = 0
+						}
+						return m, nil
+					}
+				}
+			}
+			// Clickable Raw sub-tabs (members.json · board.jsonl · plan.json · swarm.json) + Export / Open Dir.
+			if m.activeTab == TabRaw {
+				for _, rh := range m.rawSubTabHits {
+					if msg.Y == rh.row && msg.X >= rh.startX && msg.X <= rh.endX {
+						switch rh.action {
+						case "raw:0":
+							m.rawFileIdx = 0
+							m.scrollY = 0
+						case "raw:1":
+							m.rawFileIdx = 1
+							m.scrollY = 0
+						case "raw:2":
+							m.rawFileIdx = 2
+							m.scrollY = 0
+						case "raw:3":
+							m.rawFileIdx = 3
+							m.scrollY = 0
+						case "raw:export":
+							m.triggerRawExport()
+						case "raw:opendir":
+							m.triggerOpenDir()
+						}
+						return m, nil
+					}
 				}
 			}
 			// Clickable Board toolbar pills (Search / From / To / Clear / ↓ Latest).
@@ -588,15 +642,28 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.replayPlaying = false
 		}
 
-	// Tasks / Raw toggle.
-	case "s":
+	// Tasks / Raw toggle & Raw actions.
+	case "s", "]":
 		switch m.activeTab {
 		case TabTasks:
 			m.tasksByThread = !m.tasksByThread
 			m.scrollY = 0
 		case TabRaw:
-			m.rawShowBoard = !m.rawShowBoard
+			m.rawFileIdx = (m.rawFileIdx + 1) % len(rawFileNames)
 			m.scrollY = 0
+		}
+	case "[":
+		if m.activeTab == TabRaw {
+			m.rawFileIdx = (m.rawFileIdx + len(rawFileNames) - 1) % len(rawFileNames)
+			m.scrollY = 0
+		}
+	case "x":
+		if m.activeTab == TabRaw {
+			m.triggerRawExport()
+		}
+	case "o":
+		if m.activeTab == TabRaw {
+			m.triggerOpenDir()
 		}
 
 	// Board quick search, filters & expand/collapse toggle.
@@ -744,9 +811,14 @@ func (m *Model) View() string {
 		m.lastBodyH = bodyH
 		body = m.renderOverview(w, bodyH)
 	case TabTasks:
-		m.lastBodyH = bodyH
+		subBar := m.renderTasksSubBar(w, len(headerLines))
+		tasksBodyH := bodyH - 1
+		if tasksBodyH < 3 {
+			tasksBodyH = 3
+		}
+		m.lastBodyH = tasksBodyH
 		lines := m.getCachedTabLines(TabTasks, w)
-		body = viewportSlice(lines, m.scrollY, bodyH)
+		body = subBar + "\n" + viewportSlice(lines, m.scrollY, tasksBodyH)
 	case TabBoard:
 		toolbar := m.renderBoardToolbar(w, len(headerLines))
 		boardBodyH := bodyH - 1
@@ -773,9 +845,14 @@ func (m *Model) View() string {
 		lines := m.getCachedTabLines(TabMembers, w)
 		body = viewportSlice(lines, m.scrollY, bodyH)
 	case TabRaw:
-		m.lastBodyH = bodyH
+		subBar := m.renderRawSubBar(w, len(headerLines))
+		rawBodyH := bodyH - 1
+		if rawBodyH < 3 {
+			rawBodyH = 3
+		}
+		m.lastBodyH = rawBodyH
 		lines := m.getCachedTabLines(TabRaw, w)
-		body = viewportSlice(lines, m.scrollY, bodyH)
+		body = subBar + "\n" + viewportSlice(lines, m.scrollY, rawBodyH)
 	}
 
 	bodyLines := strings.Split(fitExactHeight(body, bodyH), "\n")
@@ -914,7 +991,7 @@ func (m *Model) getCachedTabLines(tab Tab, w int) []string {
 			key.spinnerFrame = m.spinnerFrame
 		}
 	case TabRaw:
-		key.rawShowBoard = m.rawShowBoard
+		key.rawFileIdx = m.rawFileIdx
 	}
 
 	if m.cacheValid && m.cacheKey == key {
@@ -1038,17 +1115,231 @@ func (m *Model) renderFooter(w int) string {
 	case TabMembers:
 		hints = "1-5/Tab switch · j/k scroll · q quit"
 	case TabRaw:
-		view := "members.json"
-		if m.rawShowBoard {
-			view = "board.jsonl"
-		}
-		hints = fmt.Sprintf("1-5/Tab switch · s toggle (%s) · j/k scroll · q quit", view)
+		hints = fmt.Sprintf("1-5/Tab switch · s/[/] file (%s) · x export · o open dir · j/k/wheel · q quit", rawFileNames[m.rawFileIdx])
 	}
 	divider := lipgloss.NewStyle().Foreground(colorBorder).Render(strings.Repeat("─", w))
+	if m.toastText != "" && time.Now().Before(m.toastUntil) {
+		return divider + "\n" + styleDoneBadge.Render(truncate(m.toastText, w))
+	}
 	if m.lastErr != nil {
 		hints = fmt.Sprintf("[poll error: %v]  %s", m.lastErr, hints)
 	}
 	return divider + "\n" + styleFooter.Render(truncate(hints, w))
+}
+
+func (m *Model) renderTasksSubBar(w, row int) string {
+	m.tasksSubTabHits = m.tasksSubTabHits[:0]
+	type item struct {
+		action string
+		label  string
+		active bool
+	}
+	items := []item{
+		{"tasks:status", "Status", !m.tasksByThread},
+		{"tasks:thread", "Thread", m.tasksByThread},
+	}
+	sep := "  ·  "
+	sepW := lipgloss.Width(sep)
+	var parts []string
+	curX := 0
+	for i, it := range items {
+		if i > 0 {
+			curX += sepW
+		}
+		iw := lipgloss.Width(it.label)
+		m.tasksSubTabHits = append(m.tasksSubTabHits, toolbarHit{
+			action: it.action,
+			row:    row,
+			startX: curX,
+			endX:   curX + iw - 1,
+		})
+		curX += iw
+		if it.active {
+			parts = append(parts, styleTabActive.Render(it.label))
+		} else {
+			parts = append(parts, styleTabInactive.Render(it.label))
+		}
+	}
+	left := strings.Join(parts, styleMuted.Render(sep))
+
+	p := m.snap.Progress
+	right := styleSub.Render(fmt.Sprintf("%d%% (%d/%d done)", p.Percent, p.Done, p.Total))
+	gap := w - curX - lipgloss.Width(right)
+	if gap < 2 {
+		gap = 2
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+func (m *Model) renderRawSubBar(w, row int) string {
+	m.rawSubTabHits = m.rawSubTabHits[:0]
+	sep := "  ·  "
+	sepW := lipgloss.Width(sep)
+	var parts []string
+	curX := 0
+	for i, name := range rawFileNames {
+		if i > 0 {
+			curX += sepW
+		}
+		iw := lipgloss.Width(name)
+		m.rawSubTabHits = append(m.rawSubTabHits, toolbarHit{
+			action: fmt.Sprintf("raw:%d", i),
+			row:    row,
+			startX: curX,
+			endX:   curX + iw - 1,
+		})
+		curX += iw
+		if i == m.rawFileIdx {
+			parts = append(parts, styleTabActive.Render(name))
+		} else {
+			parts = append(parts, styleTabInactive.Render(name))
+		}
+	}
+	left := strings.Join(parts, styleMuted.Render(sep))
+
+	exportLabel := "[↓ Export]"
+	openLabel := "[↗ Open Dir]"
+	btnStyle := lipgloss.NewStyle().Foreground(colorAccent).Bold(true)
+	rightW := lipgloss.Width(exportLabel) + 2 + lipgloss.Width(openLabel)
+	gap := w - curX - rightW
+	if gap < 2 {
+		gap = 2
+	}
+	exportStart := curX + gap
+	exportEnd := exportStart + lipgloss.Width(exportLabel) - 1
+	openStart := exportEnd + 3
+	openEnd := openStart + lipgloss.Width(openLabel) - 1
+
+	m.rawSubTabHits = append(m.rawSubTabHits,
+		toolbarHit{action: "raw:export", row: row, startX: exportStart, endX: exportEnd},
+		toolbarHit{action: "raw:opendir", row: row, startX: openStart, endX: openEnd},
+	)
+
+	return left + strings.Repeat(" ", gap) + btnStyle.Render(exportLabel) + "  " + btnStyle.Render(openLabel)
+}
+
+func (m *Model) setToast(msg string) {
+	m.toastText = msg
+	m.toastUntil = time.Now().Add(3 * time.Second)
+}
+
+func (m *Model) rawContentForIdx(idx int) string {
+	if idx < 0 || idx >= len(rawFileNames) {
+		return ""
+	}
+	if s := m.rawFiles[idx]; strings.TrimSpace(s) != "" {
+		return s
+	}
+	if m.snap == nil {
+		return ""
+	}
+	switch idx {
+	case 0:
+		b, _ := json.MarshalIndent(m.snap.Members, "", "  ")
+		return string(b)
+	case 1:
+		var buf strings.Builder
+		for _, msg := range m.snap.Messages {
+			b, _ := json.Marshal(msg)
+			buf.Write(b)
+			buf.WriteByte('\n')
+		}
+		return buf.String()
+	case 2:
+		if m.snap.Plan != nil {
+			b, _ := json.MarshalIndent(m.snap.Plan, "", "  ")
+			return string(b)
+		}
+		return "{}\n"
+	case 3:
+		b, _ := json.MarshalIndent(m.snap.Meta, "", "  ")
+		return string(b)
+	}
+	return ""
+}
+
+func (m *Model) triggerRawExport() {
+	fname := rawFileNames[m.rawFileIdx]
+	shortID := m.target.SwarmID
+	if shortID == "" && m.snap != nil {
+		shortID = m.snap.Meta.SwarmID
+	}
+	if len(shortID) > 12 {
+		shortID = shortID[:12]
+	}
+	if shortID == "" {
+		shortID = "swarm"
+	}
+	outName := fmt.Sprintf("bswarm-%s-%s", shortID, fname)
+	dir := m.exportDir
+	if strings.TrimSpace(dir) == "" {
+		if wd, err := os.Getwd(); err == nil {
+			dir = wd
+		}
+	}
+	destPath := filepath.Join(dir, outName)
+	content := m.rawContentForIdx(m.rawFileIdx)
+	fn := m.exportFn
+	if fn == nil {
+		fn = defaultAtomicWrite
+	}
+	if err := fn(destPath, content); err != nil {
+		m.setToast(fmt.Sprintf("✗ Export failed: %v", err))
+		return
+	}
+	m.setToast(fmt.Sprintf("✓ Exported %s", outName))
+}
+
+func (m *Model) triggerOpenDir() {
+	dir := m.target.Dir
+	if strings.TrimSpace(dir) == "" && m.snap != nil {
+		dir = m.snap.Dir
+	}
+	if strings.TrimSpace(dir) == "" {
+		m.setToast("✗ No swarm directory to open")
+		return
+	}
+	fn := m.openDirFn
+	if fn == nil {
+		fn = defaultOpenDir
+	}
+	if err := fn(dir); err != nil {
+		m.setToast(fmt.Sprintf("✗ Open dir failed: %v", err))
+		return
+	}
+	m.setToast(fmt.Sprintf("✓ Opened %s", dir))
+}
+
+func defaultAtomicWrite(destPath, content string) error {
+	dir := filepath.Dir(destPath)
+	tmp, err := os.CreateTemp(dir, ".bswarm-export-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := tmp.WriteString(content); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return os.Rename(tmpName, destPath)
+}
+
+func defaultOpenDir(dir string) error {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", dir)
+	case "windows":
+		cmd = exec.Command("explorer", dir)
+	default:
+		cmd = exec.Command("xdg-open", dir)
+	}
+	return cmd.Start()
 }
 
 func (m *Model) renderOverview(w, bodyH int) string {
@@ -1519,32 +1810,11 @@ func (m *Model) buildMembersLines(w int) []string {
 }
 
 func (m *Model) buildRawLines(w int) []string {
-	var title, content string
-	if m.rawShowBoard {
-		title = "board.jsonl"
-		content = m.rawBoard
-		if strings.TrimSpace(content) == "" {
-			var buf strings.Builder
-			for _, msg := range m.snap.Messages {
-				b, _ := json.Marshal(msg)
-				buf.Write(b)
-				buf.WriteByte('\n')
-			}
-			content = buf.String()
-		}
-	} else {
-		title = "members.json"
-		content = m.rawMembers
-		if strings.TrimSpace(content) == "" {
-			b, _ := json.MarshalIndent(m.snap.Members, "", "  ")
-			content = string(b)
-		}
+	content := m.rawContentForIdx(m.rawFileIdx)
+	if strings.TrimSpace(content) == "" {
+		return []string{styleMuted.Render("  (file empty or not present)")}
 	}
-
 	var lines []string
-	lines = append(lines, lipgloss.NewStyle().Bold(true).Foreground(colorAccent).Render(title)+"  "+styleMuted.Render("(press 's' to switch)"))
-	lines = append(lines, "")
-
 	for _, rawLine := range strings.Split(strings.TrimRight(content, "\n"), "\n") {
 		lines = append(lines, tintJSONLine(truncate(rawLine, maxInt(30, w-2))))
 	}
@@ -1573,27 +1843,28 @@ func (m *Model) isCoord(agent string) bool {
 	return false
 }
 
-func readRawFiles(dir string) (membersJSON, boardJSONL string) {
+func readRawFiles(dir string) [4]string {
+	var out [4]string
 	if strings.TrimSpace(dir) == "" {
-		return "", ""
+		return out
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "members.json")); err == nil {
-		// Pretty-print if valid JSON.
-		var parsed any
-		if json.Unmarshal(b, &parsed) == nil {
-			if pretty, err := json.MarshalIndent(parsed, "", "  "); err == nil {
-				membersJSON = string(pretty)
-			} else {
-				membersJSON = string(b)
-			}
-		} else {
-			membersJSON = string(b)
+	for i, name := range rawFileNames {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
 		}
+		if strings.HasSuffix(name, ".json") {
+			var parsed any
+			if json.Unmarshal(b, &parsed) == nil {
+				if pretty, err := json.MarshalIndent(parsed, "", "  "); err == nil {
+					out[i] = string(pretty)
+					continue
+				}
+			}
+		}
+		out[i] = string(b)
 	}
-	if b, err := os.ReadFile(filepath.Join(dir, "board.jsonl")); err == nil {
-		boardJSONL = string(b)
-	}
-	return membersJSON, boardJSONL
+	return out
 }
 
 func latestMessageByAgent(msgs []swarm.BoardMessage) map[string]*swarm.BoardMessage {

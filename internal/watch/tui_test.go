@@ -569,7 +569,7 @@ func TestSafeWidthClampAllTabsAndBoardToolbarFilters(t *testing.T) {
 
 	// Also verify Raw board.jsonl (long JSON line with CJK).
 	m.activeTab = TabRaw
-	m.rawShowBoard = true
+	m.rawFileIdx = 1
 	rawLines := strings.Split(m.View(), "\n")
 	if len(rawLines) != height {
 		t.Fatalf("raw board.jsonl: expected %d lines, got %d", height, len(rawLines))
@@ -630,5 +630,111 @@ func TestSafeWidthClampAllTabsAndBoardToolbarFilters(t *testing.T) {
 	})
 	if !m.boardFollow {
 		t.Fatalf("expected clicking [↓ Latest] to re-enable boardFollow")
+	}
+}
+
+func TestRawFourSubTabsExportOpenDirAndTasksSubTabs(t *testing.T) {
+	dataRoot := t.TempDir()
+	seedDemoSwarm(t, dataRoot, "raw-actions")
+
+	target, err := ResolveSwarmDir(dataRoot, "raw-actions", []string{})
+	if err != nil {
+		t.Fatalf("ResolveSwarmDir: %v", err)
+	}
+	snap, err := LoadEnrichedSnapshot(context.Background(), target, nil)
+	if err != nil {
+		t.Fatalf("LoadEnrichedSnapshot: %v", err)
+	}
+
+	exportDir := t.TempDir()
+	openedDir := ""
+
+	m := NewModel(context.Background(), target, snap, Options{Width: 100, Height: 28, Tab: "raw"})
+	m.exportDir = exportDir
+	m.openDirFn = func(dir string) error {
+		openedDir = dir
+		return nil
+	}
+
+	// Render Raw tab to populate rawSubTabHits.
+	v0 := m.View()
+	for _, want := range []string{"members.json", "board.jsonl", "plan.json", "swarm.json", "[↓ Export]", "[↗ Open Dir]"} {
+		if !strings.Contains(v0, want) {
+			t.Fatalf("Raw sub-tab bar missing %q:\n%s", want, v0)
+		}
+	}
+
+	findRawHit := func(action string) toolbarHit {
+		t.Helper()
+		for _, h := range m.rawSubTabHits {
+			if h.action == action {
+				return h
+			}
+		}
+		t.Fatalf("rawSubTabHit %q not found in %+v", action, m.rawSubTabHits)
+		return toolbarHit{}
+	}
+
+	// Click plan.json (raw:2)
+	planHit := findRawHit("raw:2")
+	m.Update(tea.MouseMsg{X: planHit.startX + 1, Y: planHit.row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if m.rawFileIdx != 2 {
+		t.Fatalf("expected rawFileIdx=2 (plan.json), got %d", m.rawFileIdx)
+	}
+	if vPlan := m.View(); !strings.Contains(vPlan, "Ship Watch TUI") {
+		t.Fatalf("expected plan.json content after clicking plan.json:\n%s", vPlan)
+	}
+
+	// Click swarm.json (raw:3)
+	swarmHit := findRawHit("raw:3")
+	m.Update(tea.MouseMsg{X: swarmHit.startX + 1, Y: swarmHit.row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if m.rawFileIdx != 3 {
+		t.Fatalf("expected rawFileIdx=3 (swarm.json), got %d", m.rawFileIdx)
+	}
+	if vSwarm := m.View(); !strings.Contains(vSwarm, "raw-actions") {
+		t.Fatalf("expected swarm.json content after clicking swarm.json:\n%s", vSwarm)
+	}
+
+	// Click [↓ Export] -> writes bswarm-raw-actions-swarm.json to exportDir + shows toast!
+	expHit := findRawHit("raw:export")
+	m.Update(tea.MouseMsg{X: expHit.startX + 1, Y: expHit.row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	exportedPath := filepath.Join(exportDir, "bswarm-raw-actions-swarm.json")
+	exportedBytes, err := os.ReadFile(exportedPath)
+	if err != nil {
+		t.Fatalf("expected exported file at %s: %v", exportedPath, err)
+	}
+	if !strings.Contains(string(exportedBytes), "raw-actions") {
+		t.Fatalf("exported file missing swarm content: %s", string(exportedBytes))
+	}
+	if vToast := m.View(); !strings.Contains(vToast, "✓ Exported bswarm-raw-actions-swarm.json") {
+		t.Fatalf("expected export toast in footer:\n%s", vToast)
+	}
+
+	// Click [↗ Open Dir] -> calls mock opener with target.Dir + shows toast!
+	openHit := findRawHit("raw:opendir")
+	m.Update(tea.MouseMsg{X: openHit.startX + 1, Y: openHit.row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if openedDir != target.Dir {
+		t.Fatalf("expected openDirFn called with %q, got %q", target.Dir, openedDir)
+	}
+	if vOpen := m.View(); !strings.Contains(vOpen, "✓ Opened ") {
+		t.Fatalf("expected open dir toast in footer:\n%s", vOpen)
+	}
+
+	// Verify clickable Tasks sub-tabs (Status | Thread).
+	m.activeTab = TabTasks
+	_ = m.View()
+	var threadHit *toolbarHit
+	for i := range m.tasksSubTabHits {
+		if m.tasksSubTabHits[i].action == "tasks:thread" {
+			threadHit = &m.tasksSubTabHits[i]
+			break
+		}
+	}
+	if threadHit == nil {
+		t.Fatalf("expected tasks:thread sub-tab hit")
+	}
+	m.Update(tea.MouseMsg{X: threadHit.startX + 1, Y: threadHit.row, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if !m.tasksByThread {
+		t.Fatalf("expected tasksByThread=true after clicking Thread sub-tab")
 	}
 }
