@@ -123,6 +123,12 @@
     ],
   };
 
+  // Delicate curved pixel antennae for non-coordinator worker bees (forehead curving up-left).
+  const WORKER_ANTENNAE = [
+    [5, 4], [4, 3], [3, 3],
+    [8, 4], [7, 3], [6, 2],
+  ];
+
   // Subtle soft-slate pixel 'z' floating top-left for standalone sprites.
   const SLEEP_Z = [
     [1, 1], [2, 1], [3, 1],
@@ -171,6 +177,12 @@
         ctx.fillStyle = palette[ch] || palette.B;
         ctx.fillRect(x, y, 1, 1);
       }
+    }
+
+    // 1b. Draw delicate curved antennae on non-coordinator worker bees' forehead
+    if (!coord) {
+      ctx.fillStyle = palette.O;
+      for (const [ax, ay] of WORKER_ANTENNAE) ctx.fillRect(ax, ay, 1, 1);
     }
 
     // 2. Draw expressive eye (2x2 with 1px white sparkle when working; calm closed lash when resting)
