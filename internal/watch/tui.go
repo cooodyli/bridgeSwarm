@@ -82,6 +82,24 @@ type tabHit struct {
 	endX   int
 }
 
+type boardBubbleHit struct {
+	seq       int
+	lineStart int
+	lineEnd   int
+}
+
+type tabCacheKey struct {
+	tab             Tab
+	width           int
+	snapVersion     int
+	searchMode      bool
+	searchQuery     string
+	tasksByThread   bool
+	rawShowBoard    bool
+	expandedVersion int
+	spinnerFrame    int
+}
+
 // Model implements tea.Model for the 5-tab Bubble Tea + Lip Gloss swarm watcher.
 type Model struct {
 	ctx        context.Context
@@ -89,17 +107,27 @@ type Model struct {
 	liveStatus LiveStatusFunc
 	interval   time.Duration
 
-	snap       *swarm.SwarmSnapshot
-	rawMembers string
-	rawBoard   string
-	lastErr    error
+	snap        *swarm.SwarmSnapshot
+	snapVersion int
+	rawMembers  string
+	rawBoard    string
+	lastErr     error
 
 	width  int
 	height int
 
-	activeTab Tab
-	tabHits   []tabHit
-	scrollY   int
+	activeTab       Tab
+	tabHits         []tabHit
+	scrollY         int
+	lastHeaderLines int
+	lastBodyH       int
+
+	// Per-tab rendered line cache for zero-lag scrolling.
+	cacheValid        bool
+	cacheKey          tabCacheKey
+	cachedLines       []string
+	boardBubbleHits   []boardBubbleHit
+	renderCacheBuilds int
 
 	// Overview state
 	allLinks      bool
@@ -115,7 +143,10 @@ type Model struct {
 	// Board state
 	boardFollow     bool
 	boardTotalLines int
-	lastBodyH       int
+	lastBoardScroll int
+	expandedSeqs    map[int]bool
+	expandAll       bool
+	expandedVersion int
 	searchMode      bool
 	searchQuery     string
 
@@ -139,18 +170,21 @@ func NewModel(ctx context.Context, target DiscoveredSwarm, snap *swarm.SwarmSnap
 	}
 	rawMembers, rawBoard := readRawFiles(target.Dir)
 	return &Model{
-		ctx:         ctx,
-		target:      target,
-		liveStatus:  opts.LiveStatus,
-		interval:    interval,
-		snap:        snap,
-		rawMembers:  rawMembers,
-		rawBoard:    rawBoard,
-		width:       w,
-		height:      h,
-		activeTab:   ParseTab(opts.Tab),
-		pulsePhase:  0.45,
-		boardFollow: true,
+		ctx:             ctx,
+		target:          target,
+		liveStatus:      opts.LiveStatus,
+		interval:        interval,
+		snap:            snap,
+		snapVersion:     1,
+		rawMembers:      rawMembers,
+		rawBoard:        rawBoard,
+		width:           w,
+		height:          h,
+		activeTab:       ParseTab(opts.Tab),
+		pulsePhase:      0.45,
+		boardFollow:     true,
+		expandedSeqs:    make(map[int]bool),
+		lastHeaderLines: 3,
 	}
 }
 
@@ -303,9 +337,19 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.lastErr = nil
+		changed := m.snap == nil ||
+			msg.snap == nil ||
+			m.snap.Head != msg.snap.Head ||
+			m.snap.Progress.Done != msg.snap.Progress.Done ||
+			m.snap.Progress.Working != msg.snap.Progress.Working ||
+			m.rawMembers != msg.rawMembers ||
+			m.rawBoard != msg.rawBoard
 		m.snap = msg.snap
 		m.rawMembers = msg.rawMembers
 		m.rawBoard = msg.rawBoard
+		if changed {
+			m.snapVersion++
+		}
 		if m.replayMode && m.replayIdx >= m.msgCount() && m.msgCount() > 0 {
 			m.replayIdx = m.msgCount() - 1
 		}
@@ -339,9 +383,27 @@ func (m *Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 			}
+			// Clickable Show more / Show less on collapsible Board bubbles.
+			if m.activeTab == TabBoard && msg.Y >= m.lastHeaderLines && msg.Y < m.lastHeaderLines+m.lastBodyH {
+				contentLine := (msg.Y - m.lastHeaderLines) + m.lastBoardScroll
+				for _, bh := range m.boardBubbleHits {
+					if contentLine >= bh.lineStart && contentLine <= bh.lineEnd {
+						m.expandedSeqs[bh.seq] = !m.isSeqExpanded(bh.seq)
+						m.expandedVersion++
+						return m, nil
+					}
+				}
+			}
 		}
 	}
 	return m, nil
+}
+
+func (m *Model) isSeqExpanded(seq int) bool {
+	if v, ok := m.expandedSeqs[seq]; ok {
+		return v
+	}
+	return m.expandAll
 }
 
 func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -504,10 +566,16 @@ func (m *Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.scrollY = 0
 		}
 
-	// Board quick search.
+	// Board quick search & expand/collapse toggle.
 	case "/":
 		if m.activeTab == TabBoard {
 			m.searchMode = true
+		}
+	case "e":
+		if m.activeTab == TabBoard {
+			m.expandAll = !m.expandAll
+			clear(m.expandedSeqs)
+			m.expandedVersion++
 		}
 	}
 
@@ -570,6 +638,7 @@ func (m *Model) View() string {
 	if bodyH < 4 {
 		bodyH = 4
 	}
+	m.lastHeaderLines = headerLines
 	m.lastBodyH = bodyH
 
 	var body string
@@ -577,13 +646,28 @@ func (m *Model) View() string {
 	case TabOverview:
 		body = m.renderOverview(w, bodyH)
 	case TabTasks:
-		body = m.renderTasks(w, bodyH)
+		lines := m.getCachedTabLines(TabTasks, w)
+		body = viewportSlice(lines, m.scrollY, bodyH)
 	case TabBoard:
-		body = m.renderBoard(w, bodyH)
+		lines := m.getCachedTabLines(TabBoard, w)
+		m.boardTotalLines = len(lines)
+		scrollPos := m.scrollY
+		if m.boardFollow {
+			scrollPos = maxInt(0, len(lines)-bodyH)
+		} else {
+			maxScroll := maxInt(0, len(lines)-bodyH)
+			if scrollPos > maxScroll {
+				scrollPos = maxScroll
+			}
+		}
+		m.lastBoardScroll = scrollPos
+		body = viewportSlice(lines, scrollPos, bodyH)
 	case TabMembers:
-		body = m.renderMembers(w, bodyH)
+		lines := m.getCachedTabLines(TabMembers, w)
+		body = viewportSlice(lines, m.scrollY, bodyH)
 	case TabRaw:
-		body = m.renderRaw(w, bodyH)
+		lines := m.getCachedTabLines(TabRaw, w)
+		body = viewportSlice(lines, m.scrollY, bodyH)
 	}
 
 	// Strictly pin body to exact bodyH lines so View() ALWAYS outputs exact h lines
@@ -591,6 +675,53 @@ func (m *Model) View() string {
 	body = fitExactHeight(body, bodyH)
 
 	return header + "\n" + body + "\n" + footer
+}
+
+func (m *Model) getCachedTabLines(tab Tab, w int) []string {
+	key := tabCacheKey{
+		tab:         tab,
+		width:       w,
+		snapVersion: m.snapVersion,
+	}
+	switch tab {
+	case TabTasks:
+		key.tasksByThread = m.tasksByThread
+		if m.snap != nil && m.snap.Progress.Working > 0 {
+			key.spinnerFrame = m.spinnerFrame
+		}
+	case TabBoard:
+		key.searchMode = m.searchMode
+		key.searchQuery = m.searchQuery
+		key.expandedVersion = m.expandedVersion
+	case TabMembers:
+		if m.snap != nil && m.snap.Progress.Working > 0 {
+			key.spinnerFrame = m.spinnerFrame
+		}
+	case TabRaw:
+		key.rawShowBoard = m.rawShowBoard
+	}
+
+	if m.cacheValid && m.cacheKey == key {
+		return m.cachedLines
+	}
+
+	var lines []string
+	switch tab {
+	case TabTasks:
+		lines = m.buildTasksLines(w)
+	case TabBoard:
+		lines = m.buildBoardLines(w)
+	case TabMembers:
+		lines = m.buildMembersLines(w)
+	case TabRaw:
+		lines = m.buildRawLines(w)
+	}
+
+	m.cacheKey = key
+	m.cachedLines = lines
+	m.cacheValid = true
+	m.renderCacheBuilds++
+	return lines
 }
 
 func (m *Model) renderHeader(w int) string {
@@ -686,7 +817,11 @@ func (m *Model) renderFooter(w int) string {
 			if m.boardFollow {
 				followState = "on"
 			}
-			hints = fmt.Sprintf("1-5/Tab switch · / search · j/k/PgUp/PgDn scroll · g top · G latest (%s) · q quit", followState)
+			expLabel := "e expand"
+			if m.expandAll {
+				expLabel = "e collapse"
+			}
+			hints = fmt.Sprintf("1-5/Tab switch · / search · %s · j/k/wheel scroll · g top · G latest (%s) · q quit", expLabel, followState)
 		}
 	case TabMembers:
 		hints = "1-5/Tab switch · j/k scroll · q quit"
@@ -803,7 +938,7 @@ func (m *Model) renderHandoffTicker(w int, msg *swarm.BoardMessage) string {
 	return styleTickerCard.Width(w - 2).Render(line1 + "\n" + line2)
 }
 
-func (m *Model) renderTasks(w, bodyH int) string {
+func (m *Model) buildTasksLines(w int) []string {
 	p := m.snap.Progress
 	bar := progressBar(p.Percent, minInt(32, maxInt(14, w-46)))
 	modeLabel := "Status (Running → Waiting → Done)"
@@ -875,7 +1010,7 @@ func (m *Model) renderTasks(w, bodyH int) string {
 		}
 	}
 
-	return viewportSlice(lines, m.scrollY, bodyH)
+	return lines
 }
 
 func (m *Model) formatTaskRow(ws swarm.WorkstreamProgress, lastMsg *swarm.BoardMessage, maxW int) string {
@@ -915,8 +1050,9 @@ func (m *Model) formatTaskRow(ws swarm.WorkstreamProgress, lastMsg *swarm.BoardM
 	return fmt.Sprintf("%s%s  %s", prefix, styleSub.Render(truncate(desc, avail)), seqStr)
 }
 
-func (m *Model) renderBoard(w, bodyH int) string {
+func (m *Model) buildBoardLines(w int) []string {
 	var lines []string
+	m.boardBubbleHits = m.boardBubbleHits[:0]
 	if m.searchQuery != "" || m.searchMode {
 		qBanner := fmt.Sprintf("Filter: %q", m.searchQuery)
 		if m.searchMode {
@@ -955,7 +1091,8 @@ func (m *Model) renderBoard(w, bodyH int) string {
 		meta := styleMuted.Render(fmt.Sprintf("#%d %s", msg.Seq, ts))
 
 		header := nameStyled + modelTag + "  " + meta
-		bodyText := m.formatBoardMessageText(msg, bubbleW-4)
+		expanded := m.isSeqExpanded(msg.Seq)
+		bodyText, collapsible := m.formatBoardMessageText(msg, bubbleW-4, expanded)
 
 		var bubble string
 		if isCoord {
@@ -966,7 +1103,16 @@ func (m *Model) renderBoard(w, bodyH int) string {
 			bubble = styleWorkerBubble.Width(bubbleW).Render(header + "\n" + bodyText)
 		}
 
+		lineStart := len(lines)
 		lines = append(lines, strings.Split(bubble, "\n")...)
+		lineEnd := len(lines) - 1
+		if collapsible {
+			m.boardBubbleHits = append(m.boardBubbleHits, boardBubbleHit{
+				seq:       msg.Seq,
+				lineStart: lineStart,
+				lineEnd:   lineEnd,
+			})
+		}
 		lines = append(lines, "")
 	}
 
@@ -978,17 +1124,17 @@ func (m *Model) renderBoard(w, bodyH int) string {
 		lines = lines[:len(lines)-1]
 	}
 
-	m.boardTotalLines = len(lines)
-	scrollPos := m.scrollY
-	if m.boardFollow {
-		scrollPos = maxInt(0, len(lines)-bodyH)
-	}
-	return viewportSlice(lines, scrollPos, bodyH)
+	return lines
 }
 
 var mentionTokenRe = regexp.MustCompile(`@[a-zA-Z0-9][a-zA-Z0-9_-]*`)
 
-func (m *Model) formatBoardMessageText(msg swarm.BoardMessage, maxW int) string {
+const (
+	boardCollapseLines = 5
+	boardCollapseChars = 420
+)
+
+func (m *Model) formatBoardMessageText(msg swarm.BoardMessage, maxW int, expanded bool) (string, bool) {
 	text := strings.TrimSpace(msg.Text)
 	var prefixParts []string
 	if swarm.IsDoneMessage(text) {
@@ -1009,14 +1155,33 @@ func (m *Model) formatBoardMessageText(msg swarm.BoardMessage, maxW int) string 
 		return tok
 	})
 
-	wrapped := strings.Join(wrapLines(strings.Join(strings.Fields(styled), " "), maxW, 6), "\n")
+	fullText := strings.Join(strings.Fields(styled), " ")
 	if len(prefixParts) > 0 {
-		return strings.Join(prefixParts, " ") + " " + wrapped
+		fullText = strings.Join(prefixParts, " ") + " " + fullText
 	}
-	return wrapped
+
+	allLines := wrapLines(fullText, maxW, 200)
+	collapsible := len(allLines) > boardCollapseLines || len([]rune(text)) > boardCollapseChars
+
+	if collapsible && !expanded {
+		shown := allLines
+		if len(shown) > boardCollapseLines {
+			shown = append([]string{}, allLines[:boardCollapseLines]...)
+			shown[boardCollapseLines-1] = truncate(shown[boardCollapseLines-1], maxInt(10, maxW-2)) + " …"
+		}
+		toggle := lipgloss.NewStyle().Foreground(colorAccent).Bold(true).Render("▸ Show more")
+		return strings.Join(append(shown, toggle), "\n"), true
+	}
+
+	if collapsible && expanded {
+		toggle := lipgloss.NewStyle().Foreground(colorAccent).Bold(true).Render("▾ Show less")
+		return strings.Join(append(allLines, toggle), "\n"), true
+	}
+
+	return strings.Join(allLines, "\n"), false
 }
 
-func (m *Model) renderMembers(w, bodyH int) string {
+func (m *Model) buildMembersLines(w int) []string {
 	latestByAgent := latestMessageByAgent(m.snap.Messages)
 	doneByAgent := make(map[string]bool)
 	for _, msg := range m.snap.Messages {
@@ -1124,10 +1289,10 @@ func (m *Model) renderMembers(w, bodyH int) string {
 		lines = append(lines, "└─ "+styleMuted.Render("(no workers yet)"))
 	}
 
-	return viewportSlice(lines, m.scrollY, bodyH)
+	return lines
 }
 
-func (m *Model) renderRaw(w, bodyH int) string {
+func (m *Model) buildRawLines(w int) []string {
 	var title, content string
 	if m.rawShowBoard {
 		title = "board.jsonl"
@@ -1157,7 +1322,7 @@ func (m *Model) renderRaw(w, bodyH int) string {
 	for _, rawLine := range strings.Split(strings.TrimRight(content, "\n"), "\n") {
 		lines = append(lines, tintJSONLine(truncate(rawLine, maxInt(30, w-2))))
 	}
-	return viewportSlice(lines, m.scrollY, bodyH)
+	return lines
 }
 
 var jsonKeyRe = regexp.MustCompile(`"([^"]+)"\s*:`)

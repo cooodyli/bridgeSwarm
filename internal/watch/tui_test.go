@@ -435,3 +435,91 @@ func TestMouseTabClickAndWheelScroll(t *testing.T) {
 		t.Fatalf("expected activeTab=TabMembers after clicking tab [4], got %d", m.activeTab)
 	}
 }
+
+func TestBoardRenderCacheAndClickableShowMoreLess(t *testing.T) {
+	dataRoot := t.TempDir()
+	seedDemoSwarm(t, dataRoot, "cache-expand")
+
+	store := swarm.NewStore(dataRoot, "cache-expand")
+	longBody := strings.Repeat("detailed verification output sentence with multiple words and findings. ", 12) + "TAIL_SENTINEL_MARKER"
+	if _, err := store.AppendMessage(swarm.BoardMessage{
+		Agent: "backend",
+		Text:  longBody,
+	}); err != nil {
+		t.Fatalf("append long msg: %v", err)
+	}
+
+	target, err := ResolveSwarmDir(dataRoot, "cache-expand", []string{})
+	if err != nil {
+		t.Fatalf("ResolveSwarmDir: %v", err)
+	}
+	snap, err := LoadEnrichedSnapshot(context.Background(), target, nil)
+	if err != nil {
+		t.Fatalf("LoadEnrichedSnapshot: %v", err)
+	}
+
+	m := NewModel(context.Background(), target, snap, Options{Width: 96, Height: 30, Tab: "board"})
+
+	// First View builds the Board cache once and shows collapsed "▸ Show more" (hiding TAIL_SENTINEL_MARKER).
+	v1 := m.View()
+	if m.renderCacheBuilds != 1 {
+		t.Fatalf("expected 1 cache build after initial View, got %d", m.renderCacheBuilds)
+	}
+	if !strings.Contains(v1, "▸ Show more") {
+		t.Fatalf("expected '▸ Show more' for long message:\n%s", v1)
+	}
+	if strings.Contains(v1, "TAIL_SENTINEL_MARKER") {
+		t.Fatalf("expected long message tail hidden while collapsed")
+	}
+
+	// Repeated wheel/key scroll events MUST NOT rebuild the Lip Gloss line cache!
+	for i := 0; i < 10; i++ {
+		m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelUp, Action: tea.MouseActionPress})
+		_ = m.View()
+	}
+	for i := 0; i < 10; i++ {
+		m.Update(tea.MouseMsg{Button: tea.MouseButtonWheelDown, Action: tea.MouseActionPress})
+		_ = m.View()
+	}
+	if m.renderCacheBuilds != 1 {
+		t.Fatalf("expected zero cache rebuilds on scroll (still 1), got %d", m.renderCacheBuilds)
+	}
+
+	// Click the collapsible bubble on screen to expand it!
+	if len(m.boardBubbleHits) == 0 {
+		t.Fatalf("expected at least 1 collapsible board bubble hit")
+	}
+	hit := m.boardBubbleHits[len(m.boardBubbleHits)-1]
+	clickRow := m.lastHeaderLines + (hit.lineStart - m.lastBoardScroll)
+	m.Update(tea.MouseMsg{
+		X:      10,
+		Y:      clickRow,
+		Button: tea.MouseButtonLeft,
+		Action: tea.MouseActionPress,
+	})
+	vExpanded := m.View()
+	if !strings.Contains(vExpanded, "▾ Show less") || !strings.Contains(vExpanded, "TAIL_SENTINEL_MARKER") {
+		t.Fatalf("expected expanded message with '▾ Show less' and TAIL_SENTINEL_MARKER after click:\n%s", vExpanded)
+	}
+
+	// Click again to collapse it back.
+	hit2 := m.boardBubbleHits[len(m.boardBubbleHits)-1]
+	clickRow2 := m.lastHeaderLines + (hit2.lineStart - m.lastBoardScroll)
+	m.Update(tea.MouseMsg{
+		X:      10,
+		Y:      clickRow2,
+		Button: tea.MouseButtonLeft,
+		Action: tea.MouseActionPress,
+	})
+	vCollapsed := m.View()
+	if !strings.Contains(vCollapsed, "▸ Show more") || strings.Contains(vCollapsed, "TAIL_SENTINEL_MARKER") {
+		t.Fatalf("expected collapsed message after second click:\n%s", vCollapsed)
+	}
+
+	// Press 'e' to expand all.
+	m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'e'}})
+	vExpandAll := m.View()
+	if !strings.Contains(vExpandAll, "▾ Show less") || !strings.Contains(vExpandAll, "TAIL_SENTINEL_MARKER") {
+		t.Fatalf("expected 'e' key to expand all long messages:\n%s", vExpandAll)
+	}
+}
