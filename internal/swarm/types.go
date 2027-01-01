@@ -18,6 +18,7 @@ const (
 	RoleNarrator    = "narrator"
 
 	WakeWorking  = "working"
+	WakeWaiting  = "waiting"
 	WakeMentions = "mentions"
 	WakeAny      = "any"
 	WakeStopped  = "stopped"

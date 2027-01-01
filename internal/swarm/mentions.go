@@ -124,7 +124,7 @@ func ComputeMentionEdges(msgs []BoardMessage, memberNames []string) []MentionEdg
 			})
 		}
 		for _, target := range mentions {
-			if target == m.Agent {
+			if strings.EqualFold(target, m.Agent) {
 				continue
 			}
 			edges = append(edges, MentionEdge{
@@ -160,7 +160,7 @@ func ResolveWakeTargets(msg BoardMessage, members map[string]*MemberRecord) []Wa
 
 	var targets []WakeTarget
 	for name, rec := range members {
-		if rec == nil || rec.Killed || rec.Phase == "QUEUED" || name == msg.Agent {
+		if rec == nil || rec.Killed || rec.Phase == "QUEUED" || strings.EqualFold(name, msg.Agent) {
 			continue
 		}
 		_, isMentioned := mentionedSet[name]

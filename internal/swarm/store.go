@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -538,13 +539,25 @@ func (s *Store) AppendMessage(msg BoardMessage) (BoardMessage, error) {
 				if msg.AuthorConversationID == "" {
 					msg.AuthorConversationID = rec.EffectiveThreadID()
 				}
-				if msg.Seq > rec.LastReadSeq {
-					rec.LastReadSeq = msg.Seq
+				park := rec.Role != RoleCoordinator && !strings.EqualFold(msg.Agent, RoleCoordinator) &&
+					!rec.Killed && rec.WakeMode != "queued" && rec.Phase != "QUEUED" && IsDoneMessage(msg.Text)
+				if park {
+					rec.WakeMode = WakeWaiting
+					rec.WaitSince = msg.Seq
+				}
+				if park || msg.Seq > rec.LastReadSeq {
+					rec.LastReadSeq = max(rec.LastReadSeq, msg.Seq)
 					rec.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
-					_ = s.writeMembersLocked(mf)
+					if err := s.writeMembersLocked(mf); err != nil {
+						return err
+					}
 				}
 			}
 		}
+		// Callers may supply a shared mentions slice.
+		msg.Mentions = slices.DeleteFunc(slices.Clone(msg.Mentions), func(name string) bool {
+			return strings.EqualFold(name, msg.Agent)
+		})
 
 		line, err := json.Marshal(msg)
 		if err != nil {

@@ -952,3 +952,40 @@ func TestDependsOnAutoUnlockPreVerifyAndContextSnapshot(t *testing.T) {
 		t.Fatalf("expected [pre-verify] prepended on WakeRequest.Message, got: %+v", lastWake)
 	}
 }
+
+func TestPostSelfMentionsAndDoneParking(t *testing.T) {
+	root := t.TempDir()
+	st := swarm.NewStore(root, "parking")
+	if err := st.Init(swarm.SwarmMeta{}, "Parking", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpsertMember("worker", &swarm.MemberRecord{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ agent, text, mode string }{
+		{"coordinator", "reply to @coordinator [done]", "working"},
+		{"coordinator", "@coordinator [done] finished", "working"},
+		{"worker", "mention @worker [done] in instructions", "working"},
+		{"worker", "@worker [done] finished", "waiting"},
+		{"WORKER", "@worker follow-up", ""},
+	} {
+		res, err := HandlePost(t.Context(), root, PostArgs{SwarmID: "parking", Agent: tc.agent, Text: tc.text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(res.Mentions) != 0 || len(res.Message.Mentions) != 0 || len(res.WakeTargets) != 0 {
+			t.Fatalf("self-mention leaked: %+v", res)
+		}
+		if tc.mode == "" {
+			continue
+		}
+		mf, err := st.ReadMembers()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := mf.Members[tc.agent]
+		if rec.WakeMode != tc.mode || (tc.mode == "waiting" && rec.WaitSince != res.Seq) {
+			t.Fatalf("after %q: %+v", tc.text, rec)
+		}
+	}
+}

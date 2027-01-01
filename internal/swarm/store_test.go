@@ -392,3 +392,70 @@ func TestReadMessagesFiltered(t *testing.T) {
 		t.Fatalf("unexpected combined filter result: head=%d msgs=%+v err=%v", headCombo, combo, err)
 	}
 }
+
+func TestAppendMessageDoneParking(t *testing.T) {
+	st := NewStore(t.TempDir(), "parking")
+	if err := st.Init(SwarmMeta{}, "Parking", nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name     string
+		rec      MemberRecord
+		wantMode string
+	}{
+		{"worker", MemberRecord{LastReadSeq: 99}, "waiting"},
+		{"lead", MemberRecord{Role: RoleCoordinator}, WakeWorking},
+		{"coordinator", MemberRecord{Role: RoleWorker}, WakeWorking},
+		{"killed", MemberRecord{Killed: true, WakeMode: WakeStopped}, WakeStopped},
+		{"queued-mode", MemberRecord{WakeMode: "queued"}, "queued"},
+		{"queued-phase", MemberRecord{Phase: "QUEUED"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := st.UpsertMember(tc.name, &tc.rec); err != nil {
+				t.Fatal(err)
+			}
+			msg, err := st.AppendMessage(BoardMessage{Agent: tc.name, Text: "@coordinator [done] finished"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mf, err := st.ReadMembers()
+			if err != nil {
+				t.Fatal(err)
+			}
+			rec := mf.Members[tc.name]
+			wantSince := 0
+			if tc.wantMode == "waiting" {
+				wantSince = msg.Seq
+			}
+			if rec.WakeMode != tc.wantMode || rec.WaitSince != wantSince || rec.LastReadSeq != max(tc.rec.LastReadSeq, msg.Seq) {
+				t.Fatalf("unexpected member after done: %+v", rec)
+			}
+		})
+	}
+}
+
+func TestSelfMentionsExcludedFromBoardAndEdges(t *testing.T) {
+	st := NewStore(t.TempDir(), "mentions")
+	if err := st.Init(SwarmMeta{}, "Mentions", nil); err != nil {
+		t.Fatal(err)
+	}
+	input := []string{"COORDINATOR", "peer"}
+	if _, err := st.AppendMessage(BoardMessage{Agent: "coordinator", Mentions: input, All: true}); err != nil {
+		t.Fatal(err)
+	}
+	msgs, _, err := st.ReadMessages(0, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(msgs) != 1 || !msgs[0].All || len(msgs[0].Mentions) != 1 || msgs[0].Mentions[0] != "peer" || input[0] != "COORDINATOR" {
+		t.Fatalf("stored messages %+v, caller slice %v", msgs, input)
+	}
+	legacy := []BoardMessage{
+		{Agent: "coordinator", Mentions: input},
+		{Agent: "COORDINATOR", Text: "@coordinator"},
+	}
+	edges := ComputeMentionEdges(legacy, []string{"coordinator", "peer"})
+	if len(edges) != 1 || edges[0].To != "peer" {
+		t.Fatalf("unexpected edges: %+v", edges)
+	}
+}
