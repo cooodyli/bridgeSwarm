@@ -5,6 +5,27 @@ All notable changes to **bridgeSwarm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.2] - 2027-01-01
+
+### Added
+
+- **Lightweight Non-Blocking Release Update Checker** ([`327a1e0`](https://github.com/cooodyli/bridgeSwarm/commit/327a1e0)):
+  - Added pure-stdlib `internal/update` package with 24-hour atomic cache (`~/.bridgeswarm/update-check.json`), 2s HTTP timeout against GitHub Releases, `BSWARM_NO_UPDATE_CHECK=1` opt-out, and safe no-op handling for `dev` and `-dirty` builds.
+  - Wired `bswarm version` (cache-only instant hint) and `bswarm version --check` (forced refresh with one-line `pip` / `install.sh` upgrade hint), keeping `mcp`/`post`/`read`/`wait`/`manage` hot paths 100% network-free.
+  - Exposed `GET /api/update` (with `?refresh=1`) on the Hive Board HTTP server.
+
+### Fixed
+
+- **Self-Mention Filtering & Worker `[done]` Auto-Parking** ([`96d7ee8`](https://github.com/cooodyli/bridgeSwarm/commit/96d7ee8)):
+  - Automatically strips the author's own name (case-insensitively) from persisted `mentions`, `ComputeMentionEdges`, and `ResolveWakeTargets` so instructions like `"reply to @coordinator [done]"` never create self-loops or spurious self-wakes.
+  - Automatically transitions non-coordinator, non-killed, non-queued workers to `wake_mode: "waiting"` (with `wait_since = seq`) upon posting `[done]`, keeping `members.json` and Hive Board state accurate without requiring an extra `bswarm_wait` call.
+
+### Changed
+
+- **Coordinator Skill Speedup Guidance & T3 Sidebar Auto-Open** ([`a78fe30`](https://github.com/cooodyli/bridgeSwarm/commit/a78fe30), [`4ae8d10`](https://github.com/cooodyli/bridgeSwarm/commit/4ae8d10)):
+  - Updated `skills/bswarm/SKILL.md` with a concise default multi-worker pattern (`owned_paths` + `context_files` for authors; `depends_on` + `pre_verify_cmd` for verifiers), documented engine auto-hygiene behavior, and instructed coordinators in T3 Code to proactively open the right-hand Swarm sidebar via `preview_open` on `/bswarm` start.
+  - Added `autoOpenedSwarmIdRef` auto-open hook to `integrations/t3-frontend-patch/mount-bridgeswarm.patch` so custom T3 frontends automatically open the native Swarm sidebar when a swarm becomes active.
+
 ## [0.1.1] - 2026-12-31
 
 ### Added
@@ -35,4 +56,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cross-platform release packaging (`scripts/install.sh`, `scripts/install.ps1`, `scripts/package_release.sh`, PEP 427 `scripts/build_wheels.py` with automatic GitHub raw/blob URL rewriting for PyPI README rendering), GitHub Actions CI (`ci.yml`), and Node 24 Release + PyPI OIDC Trusted Publishing (`release.yml`) ([`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c), [`1fd92d0`](https://github.com/cooodyli/bridgeSwarm/commit/1fd92d0), [`2bfc70d`](https://github.com/cooodyli/bridgeSwarm/commit/2bfc70d)).
   - Reproducible benchmark suite (`internal/benchmark/swarm_bench_test.go`), `docs/BENCHMARK.md`, interactive `docs/benchmark-report.html`, bilingual READMEs (`README.md`, `README.zh.md`), pixel-art brand assets, and live topology demo GIF ([`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c), [`9eb4410`](https://github.com/cooodyli/bridgeSwarm/commit/9eb4410)).
 
+[0.1.2]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.2
 [0.1.1]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.1

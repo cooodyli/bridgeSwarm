@@ -4,6 +4,27 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 (SemVer)](https://semver.org/lang/zh-CN/)。
 
+## [0.1.2] - 2027-01-01
+
+### 新增
+
+- **轻量级非阻塞版本更新检查**（[`327a1e0`](https://github.com/cooodyli/bridgeSwarm/commit/327a1e0)）：
+  - 新增纯 Go 标准库 `internal/update` 模块，支持 24 小时原子缓存（`~/.bridgeswarm/update-check.json`）、2s 超时拉取 GitHub Releases、`BSWARM_NO_UPDATE_CHECK=1` 开关，并对 `dev` / `-dirty` 本地构建安全静默不误报。
+  - CLI 支持 `bswarm version`（纯读缓存、零阻塞）与 `bswarm version --check`（强制刷新并输出 `pip` / `install.sh` 一行升级提示）；`mcp`/`post`/`read`/`wait`/`manage` 热路径全程零网络请求。
+  - Hive Board 看板新增 `GET /api/update`（支持 `?refresh=1`）。
+
+### 修复
+
+- **发帖自 `@` 过滤与 Worker `[done]` 自动待机**（[`96d7ee8`](https://github.com/cooodyli/bridgeSwarm/commit/96d7ee8)）：
+  - 在写盘 `mentions`、`ComputeMentionEdges` 与 `ResolveWakeTargets` 中按大小写无关自动剔除发帖人自身，避免正文中出现「完成后请 `@coordinator [done]`」导致拓扑自环或误触发自唤醒。
+  - 非 Coordinator 且非 `killed`/`queued` 的 Worker 发出 `[done]` 后自动将 `wake_mode` 切为 `"waiting"` 并记录 `wait_since`，无需额外调 `bswarm_wait` 即可准确反映待机态。
+
+### 优化
+
+- **Coordinator Skill 加速引导与 T3 侧边栏自动唤起**（[`a78fe30`](https://github.com/cooodyli/bridgeSwarm/commit/a78fe30)、[`4ae8d10`](https://github.com/cooodyli/bridgeSwarm/commit/4ae8d10)）：
+  - 更新 `skills/bswarm/SKILL.md`，补充多 Worker 场景默认使用 `owned_paths` + `context_files`、Verifier 默认配置 `depends_on` + `pre_verify_cmd` 的精简范例，并在 T3 Code 启动 `/bswarm` 时主动通过 `preview_open` 唤起右侧 Hive Board 侧边栏。
+  - 在 `integrations/t3-frontend-patch/mount-bridgeswarm.patch` 中补齐 `autoOpenedSwarmIdRef` 自动展开逻辑，自定义 T3 前端检测到 Swarm 活跃时自动打开原生 Swarm 侧边栏。
+
 ## [0.1.1] - 2026-12-31
 
 ### 新增
@@ -34,4 +55,5 @@
   - 跨平台打包脚本（`scripts/install.sh`、`scripts/install.ps1`、`scripts/package_release.sh`、PEP 427 `scripts/build_wheels.py` 含 PyPI README 图片/链接自动绝对化转换）、GitHub Actions CI（`ci.yml`）与 Node 24 Release + PyPI OIDC Trusted Publishing 自动发布流水线（`release.yml`）（[`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)、[`1fd92d0`](https://github.com/cooodyli/bridgeSwarm/commit/1fd92d0)、[`2bfc70d`](https://github.com/cooodyli/bridgeSwarm/commit/2bfc70d)）。
   - 可复现基准测试套件（`internal/benchmark/swarm_bench_test.go`）、`docs/BENCHMARK.md`、交互式 `docs/benchmark-report.html`、中英双语 README、像素风视觉资产与 Live 实时自动聚焦拓扑 GIF（[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)、[`9eb4410`](https://github.com/cooodyli/bridgeSwarm/commit/9eb4410)）。
 
+[0.1.2]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.2
 [0.1.1]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.1
