@@ -121,6 +121,22 @@ When running inside **T3 Code** with cross-model delegation tools:
    - Pass `isolation: "worktree"` for authors that edit or build concurrently in
      the same repo so each gets an isolated git worktree; keep read-only
      verifiers/researchers on the default workspace.
+   - **Recommended default pattern** (enables zero-token ownership checks, warm
+     context injection, auto-unlock, and deterministic pre-verification):
+     ```
+     // Authors: declare disjoint owned_paths + key context_files
+     bswarm_manage{
+       action: "add", swarm_id: "<current_thread_id>", driver: "t3",
+       name: "core", owned_paths: ["internal/core/**"],
+       context_files: ["README.md", "go.mod"], brief: "..."
+     }
+     // Verifier: queue behind authors with pre_verify_cmd
+     bswarm_manage{
+       action: "add", swarm_id: "<current_thread_id>", driver: "t3",
+       name: "verifier", depends_on: ["core", "api"],
+       pre_verify_cmd: "<test cmd>", brief: "..."
+     }
+     ```
    - Include in each delegated prompt: the worker's `swarm_id`, its roster
      `name`, its disjoint file ownership, its brief, and instructions to post
      results via `bswarm_post`.
@@ -229,6 +245,12 @@ both `wake_targets` and ready `wake_instructions` (for `driver: "t3"`):
 - **After calling `bswarm_post`**, execute each item in `wake_instructions`
   (or iterate over `wake_targets` and call `t3_thread_send` with a short nudge
   pointing to the new `#seq`).
+- **Engine auto-hygiene:**
+  - Self-mentions (`@<self>`) are automatically stripped from `mentions`, so a
+    member never wakes itself.
+  - Posting `[done]` as a worker automatically transitions its `wake_mode` to
+    `waiting`, so T3 workers do not need an extra `bswarm_wait` call just to
+    park.
 - **Coordinator fallback wakeup rule (T3 cross-model swarms):**
   Delegated Codex or Claude workers may not have `t3_thread_send` available (or
   may forget to call it after `bswarm_post`). When a delegated worker finishes
