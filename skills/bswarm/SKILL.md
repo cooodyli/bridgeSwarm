@@ -109,6 +109,14 @@ When running inside **T3 Code** with cross-model delegation tools:
      t3_thread_id: "<current_thread_id>"
    }
    ```
+   - **Proactively open the Swarm sidebar in T3 Code:** Right after `init` (or when adding the first workers), if T3's `preview_open` tool is available, open the live Hive Board in the right-hand sidebar and keep it open:
+     ```json
+     {
+       "target": { "kind": "environment-port", "port": 19388, "protocol": "http", "path": "/?conversationId=<current_thread_id>" },
+       "open": true
+     }
+     ```
+     (If using the custom `@bridgeswarm/t3-frontend` shell, the native Swarm sidebar tab also auto-opens once `swarmLiveSummary.isActive` turns true.)
 2. **Discover available models/providers:**
    Call `orchestrator_capabilities` to see which providers and models (e.g.
    Codex, Claude, AGY/Gemini) are available in this T3 environment.

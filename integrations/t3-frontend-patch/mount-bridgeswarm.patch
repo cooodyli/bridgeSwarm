@@ -20,6 +20,18 @@ diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/Chat
 +    nativeId: activeAntigravityConversationId,
 +    threadId: activeThread?.id ?? null,
 +  });
++  const autoOpenedSwarmIdRef = useRef<string | null>(null);
++  useEffect(() => {
++    if (
++      !embedded &&
++      activeThreadRef &&
++      swarmLiveSummary?.isActive &&
++      autoOpenedSwarmIdRef.current !== swarmLiveSummary.swarmId
++    ) {
++      autoOpenedSwarmIdRef.current = swarmLiveSummary.swarmId;
++      useRightPanelStore.getState().open(activeThreadRef, "swarm");
++    }
++  }, [activeThreadRef?.environmentId, activeThreadRef?.threadId, embedded, swarmLiveSummary?.isActive, swarmLiveSummary?.swarmId]);
 @@ -4500,6 +4505,7 @@ export default function ChatView(props: ChatViewProps) {
                      <div className="relative">
 +                      {!embedded ? <SwarmLiveStrip summary={swarmLiveSummary} onOpenPanel={addSwarmSurfaceStable} /> : null}
