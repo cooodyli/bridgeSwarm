@@ -22,6 +22,7 @@ import (
 	"github.com/cooodyli/bridgeSwarm/internal/install"
 	"github.com/cooodyli/bridgeSwarm/internal/mcp"
 	"github.com/cooodyli/bridgeSwarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/update"
 	"github.com/cooodyli/bridgeSwarm/internal/watch"
 )
 
@@ -54,7 +55,7 @@ func runWithDrivers(ctx context.Context, args []string, stdout, stderr io.Writer
 			globalHome = strings.TrimPrefix(args[0], "--home=")
 			args = args[1:]
 		case args[0] == "-v" || args[0] == "--version":
-			return cmdVersion(stdout)
+			return cmdVersion(ctx, nil, globalHome, stdout, stderr)
 		case args[0] == "-h" || args[0] == "--help":
 			printUsage(stdout)
 			return nil
@@ -93,7 +94,7 @@ func runWithDrivers(ctx context.Context, args []string, stdout, stderr io.Writer
 	case "wait":
 		return cmdWait(ctx, rest, globalHome, stdout, stderr, driverOverrides)
 	case "version":
-		return cmdVersion(stdout)
+		return cmdVersion(ctx, rest, globalHome, stdout, stderr)
 	case "help", "-h", "--help":
 		printUsage(stdout)
 		return nil
@@ -140,8 +141,27 @@ func newHandler(dataRoot, t3DB string, overrides map[string]driver.Driver) (*mcp
 	return mcp.NewHandler(dataRoot).WithDrivers(drivers), cleanup
 }
 
-func cmdVersion(w io.Writer) error {
-	fmt.Fprintf(w, "bswarm %s (%s/%s, %s)\n", Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+func cmdVersion(ctx context.Context, args []string, globalHome string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("version", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	check := fs.Bool("check", false, "refresh the latest release from GitHub")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 0 {
+		return fmt.Errorf("version takes no positional arguments")
+	}
+	fmt.Fprintf(stdout, "bswarm %s (%s/%s, %s)\n", Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+	home := resolveDataRoot("", globalHome)
+	var result update.CheckResult
+	if *check {
+		result = update.Check(ctx, home, Version, true)
+	} else {
+		result = update.CheckCached(home, Version)
+	}
+	if result.UpdateAvailable {
+		fmt.Fprintf(stdout, "Update available: %s -> pip install -U bridgeswarm  or  curl -fsSL https://raw.githubusercontent.com/cooodyli/bridgeSwarm/main/scripts/install.sh | sh -s -- --setup\n", result.Latest)
+	}
 	return nil
 }
 
@@ -215,6 +235,8 @@ func cmdBoard(ctx context.Context, args []string, globalHome string, stdout, std
 	srv := board.NewServer(board.Config{
 		Addr:               listenAddr,
 		BridgeSwarmRoot:    filepath.Join(dataRoot, "swarms"),
+		UpdateHome:         dataRoot,
+		Version:            Version,
 		LiveStatus:         &t3LiveStatusAdapter{reader: reader},
 		StallCheckInterval: *stallInterval,
 		StallIdleThreshold: *stallIdle,
@@ -688,5 +710,5 @@ Commands:
   post        Post a message to board.jsonl and resolve wake targets
   read        Read board messages or roster status
   wait        Park or block waiting for new board messages
-  version     Print version and build info`)
+  version     Print version and build info (--check refreshes release info)`)
 }

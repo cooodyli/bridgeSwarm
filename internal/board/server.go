@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/cooodyli/bridgeSwarm/internal/update"
 )
 
 const DefaultAddr = "127.0.0.1:19388"
@@ -18,6 +20,12 @@ type Config struct {
 	// BridgeSwarmRoot is the root directory containing bridgeSwarm swarms
 	// (default "~/.bridgeswarm/swarms" or "$BSWARM_HOME/swarms").
 	BridgeSwarmRoot string
+	// UpdateHome is the bridgeSwarm data root for the shared release cache.
+	UpdateHome string
+	// Version is the running bridgeSwarm build version.
+	Version string
+	// UpdateChecker optionally configures the release endpoint.
+	UpdateChecker update.Checker
 	// AGYBrainRoots overrides the AGY brain directories scanned for native AGY swarms.
 	// When nil, DefaultAGYBrainRoots() is used. Set to []string{} to disable AGY scanning.
 	AGYBrainRoots []string
@@ -97,6 +105,7 @@ func (s *Server) rawTab() bool {
 func (s *Server) registerRoutes() {
 	s.mux.HandleFunc("/health", s.handleHealth)
 	s.mux.HandleFunc("/preload.js", s.handlePreload)
+	s.mux.HandleFunc("/api/update", s.handleUpdate)
 	s.mux.HandleFunc("/api/swarms", s.handleSwarms)
 	s.mux.HandleFunc("/api/swarm", s.handleSwarm)
 	s.mux.HandleFunc("/api/swarm/stall", s.handleSwarmStall)
@@ -167,6 +176,11 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func (s *Server) handleUpdate(w http.ResponseWriter, r *http.Request) {
+	result := s.cfg.UpdateChecker.Check(r.Context(), s.cfg.UpdateHome, s.cfg.Version, r.URL.Query().Get("refresh") == "1")
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {

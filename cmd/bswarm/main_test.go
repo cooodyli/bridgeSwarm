@@ -21,6 +21,7 @@ import (
 	t3driver "github.com/cooodyli/bridgeSwarm/internal/driver/t3"
 	"github.com/cooodyli/bridgeSwarm/internal/mcp"
 	"github.com/cooodyli/bridgeSwarm/internal/swarm"
+	"github.com/cooodyli/bridgeSwarm/internal/update"
 	_ "modernc.org/sqlite"
 )
 
@@ -838,5 +839,28 @@ func TestCLIDependsOnAutoUnlockPreVerifyAndContextFiles(t *testing.T) {
 	}
 	if !foundVerDelegate {
 		t.Fatalf("expected delegate_task for verifier with [pre-verify] and [context-snapshot], got %+v", doneRes.WakeInstructions)
+	}
+}
+
+func TestVersionPrintsCachedUpgradeHint(t *testing.T) {
+	t.Setenv("BSWARM_NO_UPDATE_CHECK", "")
+	home := t.TempDir()
+	releases := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"tag_name":"v999999.0.0"}`))
+	}))
+	result := (update.Checker{Endpoint: releases.URL}).Check(context.Background(), home, Version, true)
+	releases.Close()
+	if !result.UpdateAvailable {
+		t.Fatalf("failed to seed update cache: %+v", result)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if err := run(context.Background(), []string{"--home", home, "version"}, &stdout, &stderr); err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "bswarm "+Version+" ") ||
+		lines[1] != "Update available: v999999.0.0 -> pip install -U bridgeswarm  or  curl -fsSL https://raw.githubusercontent.com/cooodyli/bridgeSwarm/main/scripts/install.sh | sh -s -- --setup" {
+		t.Fatalf("unexpected version output: %q", stdout.String())
 	}
 }
