@@ -525,17 +525,33 @@ body {
 .to-pill {
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 7px;
+  justify-content: center;
+  gap: 5px;
+  padding: 2px 8px;
   border-radius: 999px;
   border: 1px solid color-mix(in srgb, var(--mc, var(--sw-primary)) 28%, transparent);
   background: color-mix(in srgb, var(--mc, var(--sw-primary)) 11%, transparent);
   color: color-mix(in srgb, var(--mc, var(--sw-primary)) 78%, var(--sw-fg));
-  font: inherit;
+  font-family: var(--sw-mono);
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.35;
+  box-sizing: border-box;
   cursor: pointer;
   white-space: nowrap;
+}
+.to-pill.has-prov {
+  padding-left: 6px;
+}
+.to-pill-bee {
+  display: block;
+  flex: none;
+  image-rendering: pixelated;
+}
+.to-pill-txt {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1.35;
 }
 .to-pill.is-all {
   --mc: #6366f1;
@@ -946,6 +962,7 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+  line-height: 1;
 }
 .ovf-ticker-who {
   display: inline-flex;
@@ -953,11 +970,12 @@ body {
   flex-wrap: wrap;
   gap: 6px;
   font-size: 11.5px;
+  line-height: 1;
 }
-.ovf-ticker-seq { font-family: var(--sw-mono); font-size: 10.5px; color: var(--sw-fg-faint); }
-.ovf-ticker-from { font-weight: 600; color: var(--sw-fg); }
-.ovf-ticker-arrow { color: var(--sw-fg-faint); }
-.ovf-ticker-ts { font-family: var(--sw-mono); font-size: 10.5px; color: var(--sw-fg-faint); flex: none; }
+.ovf-ticker-seq { font-family: inherit; font-variant-numeric: tabular-nums; font-size: 11px; line-height: 1; color: var(--sw-fg-faint); }
+.ovf-ticker-from { cursor: inherit; }
+.ovf-ticker-arrow { line-height: 1; color: var(--sw-fg-faint); }
+.ovf-ticker-ts { font-family: inherit; font-variant-numeric: tabular-nums; font-size: 11px; line-height: 1; color: var(--sw-fg-faint); flex: none; }
 .ovf-ticker-preview {
   font-size: 12px;
   line-height: 1.5;
@@ -971,12 +989,14 @@ body {
 .msg-tag-done {
   display: inline-flex;
   align-items: center;
-  padding: 1px 6px;
-  border-radius: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
   background: color-mix(in srgb, var(--sw-success) 12%, transparent);
   color: var(--sw-success);
   font-size: 10.5px;
   font-weight: 600;
+  line-height: 1.35;
+  box-sizing: border-box;
 }
 
 /* Collapsible Tasks / Threads Summary Below Topology */

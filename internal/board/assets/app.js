@@ -1279,9 +1279,18 @@
       if (current) {
         const changed = ovFlow.lastTickerSeq !== current.seq;
         ovFlow.lastTickerSeq = current.seq;
+        const memberByName = new Map(list.map((m) => [m.name, m]));
+        const renderTickerPill = (name, extraCls = '') => {
+          const mem = memberByName.get(name);
+          const st = mem?.killed ? 'killed' : (mem?.status || 'waiting');
+          const beeSrc = Bees.beeSrc(name, st === 'working' ? 'working' : (st === 'killed' ? 'killed' : 'waiting'), 0, false);
+          const ico = `<img class="to-pill-bee" src="${beeSrc}" width="16" height="14" alt="" aria-hidden="true">`;
+          const cls = ['to-pill', 'has-prov', extraCls].filter(Boolean).join(' ');
+          return `<span class="${cls}" style="--mc:${esc(Bees.memberColor(name))}">${ico}<span class="to-pill-txt">@${esc(name)}</span></span>`;
+        };
         const tgts = (current.mentions || []).filter((t) => t !== current.agent);
-        const pills = tgts.map((t) => `<span class="to-pill" style="--mc:${esc(Bees.memberColor(t))}">@${esc(t)}</span>`);
-        if (current.all) pills.push('<span class="to-pill is-all">@all</span>');
+        const pills = tgts.map((t) => renderTickerPill(t));
+        if (current.all) pills.push('<span class="to-pill is-all"><span class="to-pill-txt">@all</span></span>');
         const stripped = tgts.length || current.all ? stripLeadingMentions(current.text) : current.text;
         const isDoneLead = /^\s*(?:\*\*|\*|`|_)?\[done\]/i.test(stripped || '');
         const preview = cleanSnippet(stripped, 240);
@@ -1291,7 +1300,7 @@
           `<div class="ovf-ticker-head">` +
           `<span class="ovf-ticker-who">` +
           `<span class="ovf-ticker-seq">#${current.seq}</span>` +
-          `<span class="ovf-ticker-from${current.agent === coord.name ? ' coord-name' : ''}">${esc(current.agent)}</span>` +
+          renderTickerPill(current.agent, 'ovf-ticker-from') +
           (pills.length ? `<span class="ovf-ticker-arrow">→</span>${pills.join('')}` : '') +
           (isDoneLead ? '<span class="msg-tag-done">✓ Done</span>' : '') +
           `</span>` +
@@ -1636,8 +1645,14 @@
       const mem = byName.get(m.agent) || { name: m.agent, status: 'waiting' };
       const isCoord = Boolean(coord && m.agent === coord.name);
       const targets = (m.mentions || []).filter((t) => t !== m.agent);
-      const toPills = targets.map((t) => `<button type="button" class="to-pill" style="--mc:${esc(Bees.memberColor(t))}" data-mention-filter="${esc(t)}">@${esc(t)}</button>`);
-      if (m.all) toPills.push('<span class="to-pill is-all">@all</span>');
+      const toPills = targets.map((t) => {
+        const tm = byName.get(t);
+        const st = tm?.killed ? 'killed' : (tm?.status || 'waiting');
+        const beeSrc = Bees.beeSrc(t, st === 'working' ? 'working' : (st === 'killed' ? 'killed' : 'waiting'), 0, false);
+        const ico = `<img class="to-pill-bee" src="${beeSrc}" width="16" height="14" alt="" aria-hidden="true">`;
+        return `<button type="button" class="to-pill has-prov" style="--mc:${esc(Bees.memberColor(t))}" data-mention-filter="${esc(t)}">${ico}<span class="to-pill-txt">@${esc(t)}</span></button>`;
+      });
+      if (m.all) toPills.push('<span class="to-pill is-all"><span class="to-pill-txt">@all</span></span>');
 
       const stripped = targets.length || m.all ? stripLeadingMentions(m.text) : (m.text || '');
       const isDoneLead = /^\s*(?:\*\*|\*|`|_)?\[done\]/i.test(stripped);
