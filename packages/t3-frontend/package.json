@@ -1,6 +1,6 @@
 {
   "name": "@bridgeswarm/t3-frontend",
-  "version": "0.1.0",
+  "version": "0.1.3",
   "description": "Standalone optional Swarm UI components and dual-source live state hooks for T3 Code hosts.",
   "type": "module",
   "main": "./src/index.ts",

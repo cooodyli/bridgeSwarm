@@ -4,6 +4,20 @@
 
 格式遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本 (SemVer)](https://semver.org/lang/zh-CN/)。
 
+## [0.1.3] - 2027-01-03
+
+### 修复
+
+- **`@bridgeswarm/t3-frontend` 统一 Tasks 进度口径与实时活跃态对齐**（[`5855741`](https://github.com/cooodyli/bridgeSwarm/commit/5855741)）：
+  - 修复 `packages/t3-frontend/src/swarmBoard.logic.ts` 中 `classifyMemberState` 逻辑：仅在 `state`/`status` 均为空时回退读 `wake_mode`，避免 `members.json` 残留的 `wake_mode: "working"` 覆盖后端结合 T3 SQLite 算出的权威 `status: "waiting"`。
+  - 将 `SwarmDetailsSection`（`Swarm Progress`）、`SwarmLiveStrip` 与 `SwarmPanel` 全面对齐 Hive Board `computeTasksData` 的 **Tasks 进度语义**：当 `plan.json` 显式定义了 `threads`/`tasks` 时仅统计显式任务，无显式任务时再回退统计 Worker。
+  - 调整 `SwarmPanel.tsx` 顶部切换栏徽章：仅当真实 `workingCount > 0` 时展示脉冲绿点，全部完成后显示静态灰字 `done/total` 任务进度。
+
+### 优化
+
+- **精简 `skills/bswarm/SKILL.md` 的 T3 看板提示**（[`4489add`](https://github.com/cooodyli/bridgeSwarm/commit/4489add)）：
+  - 移除 `preview_open` 主动打开浏览器标签页的规则（避免与自定义 T3 前端自动唤起的原生 Swarm 侧边栏重复），改为可选在启动回复中附带 `http://127.0.0.1:19388/?conversationId=<swarm_id>` 链接提示，兼顾非 T3 或未装前端组件的场景。
+
 ## [0.1.2] - 2027-01-01
 
 ### 新增
@@ -55,5 +69,6 @@
   - 跨平台打包脚本（`scripts/install.sh`、`scripts/install.ps1`、`scripts/package_release.sh`、PEP 427 `scripts/build_wheels.py` 含 PyPI README 图片/链接自动绝对化转换）、GitHub Actions CI（`ci.yml`）与 Node 24 Release + PyPI OIDC Trusted Publishing 自动发布流水线（`release.yml`）（[`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6)、[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)、[`1fd92d0`](https://github.com/cooodyli/bridgeSwarm/commit/1fd92d0)、[`2bfc70d`](https://github.com/cooodyli/bridgeSwarm/commit/2bfc70d)）。
   - 可复现基准测试套件（`internal/benchmark/swarm_bench_test.go`）、`docs/BENCHMARK.md`、交互式 `docs/benchmark-report.html`、中英双语 README、像素风视觉资产与 Live 实时自动聚焦拓扑 GIF（[`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c)、[`9eb4410`](https://github.com/cooodyli/bridgeSwarm/commit/9eb4410)）。
 
+[0.1.3]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.3
 [0.1.2]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.2
 [0.1.1]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.1

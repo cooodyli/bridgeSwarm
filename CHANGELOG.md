@@ -5,6 +5,20 @@ All notable changes to **bridgeSwarm** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2027-01-03
+
+### Fixed
+
+- **Unified Tasks Progress & Live Active Status in `@bridgeswarm/t3-frontend`** ([`5855741`](https://github.com/cooodyli/bridgeSwarm/commit/5855741)):
+  - Fixed `classifyMemberState` in `packages/t3-frontend/src/swarmBoard.logic.ts` so stale `wake_mode: "working"` in `members.json` no longer overrides the backend's authoritative live `status: "waiting"` from T3 SQLite.
+  - Aligned `SwarmDetailsSection` (`Swarm Progress`), `SwarmLiveStrip`, and `SwarmPanel` 1:1 with Hive Board's `computeTasksData` **Tasks** semantics: use explicit `plan.threads` / `plan.tasks` when defined and only fall back to roster workers when `plan.json` has no explicit tasks.
+  - Updated `SwarmPanel.tsx` top switcher badge to display a pulsing emerald dot only when `workingCount > 0`, showing muted `done/total` task progress once idle/completed.
+
+### Changed
+
+- **Cleaner T3 Board Link Guidance in `skills/bswarm/SKILL.md`** ([`4489add`](https://github.com/cooodyli/bridgeSwarm/commit/4489add)):
+  - Removed `preview_open` auto-launch instructions from `skills/bswarm/SKILL.md` to avoid opening a duplicate browser tab alongside the native `@bridgeswarm/t3-frontend` Swarm sidebar, replacing it with an optional live Hive Board URL hint (`http://127.0.0.1:19388/?conversationId=<swarm_id>`) for non-T3 or standard T3 users.
+
 ## [0.1.2] - 2027-01-01
 
 ### Added
@@ -56,5 +70,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Cross-platform release packaging (`scripts/install.sh`, `scripts/install.ps1`, `scripts/package_release.sh`, PEP 427 `scripts/build_wheels.py` with automatic GitHub raw/blob URL rewriting for PyPI README rendering), GitHub Actions CI (`ci.yml`), and Node 24 Release + PyPI OIDC Trusted Publishing (`release.yml`) ([`131a3f6`](https://github.com/cooodyli/bridgeSwarm/commit/131a3f6), [`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c), [`1fd92d0`](https://github.com/cooodyli/bridgeSwarm/commit/1fd92d0), [`2bfc70d`](https://github.com/cooodyli/bridgeSwarm/commit/2bfc70d)).
   - Reproducible benchmark suite (`internal/benchmark/swarm_bench_test.go`), `docs/BENCHMARK.md`, interactive `docs/benchmark-report.html`, bilingual READMEs (`README.md`, `README.zh.md`), pixel-art brand assets, and live topology demo GIF ([`ffb489c`](https://github.com/cooodyli/bridgeSwarm/commit/ffb489c), [`9eb4410`](https://github.com/cooodyli/bridgeSwarm/commit/9eb4410)).
 
+[0.1.3]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.3
 [0.1.2]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.2
 [0.1.1]: https://github.com/cooodyli/bridgeSwarm/releases/tag/v0.1.1
