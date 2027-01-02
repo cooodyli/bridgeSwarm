@@ -30,6 +30,8 @@
 
 ### 优化
 
+- **统一 Hive Board 拓扑消息条与 `@mention` 胶囊样式并集成蜜蜂头像**（[`0429c8e`](https://github.com/cooodyli/bridgeSwarm/commit/0429c8e)）：
+  - 将 Overview 拓扑下方实时消息条的发送者/接收者及 Board `@mention` 胶囊统一为 `.to-pill` 彩色胶囊，内置成员专属像素蜜蜂头像（与上方拓扑节点一一对应），修复胶囊内文字垂直居中并对齐 `#seq`、时间与 `✓ Done` 徽章基线。
 - **精简 `skills/bswarm/SKILL.md` 的 T3 看板提示**（[`4489add`](https://github.com/cooodyli/bridgeSwarm/commit/4489add)）：
   - 移除 `preview_open` 主动打开浏览器标签页的规则（避免与自定义 T3 前端自动唤起的原生 Swarm 侧边栏重复），改为可选在启动回复中附带 `http://127.0.0.1:19388/?conversationId=<swarm_id>` 链接提示，兼顾非 T3 或未装前端组件的场景。
 

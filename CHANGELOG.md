@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Unified Hive Board Ticker & Mention Pills with Member Bee Avatars** ([`0429c8e`](https://github.com/cooodyli/bridgeSwarm/commit/0429c8e)):
+  - Upgraded the Overview topology ticker sender and recipient badges (plus Board `@mention` pills) to use unified `.to-pill` capsules with each member's pixel-art bee avatar (`Bees.beeSrc`), symmetric vertical centering (`font-family: var(--sw-mono); line-height: 1.35;`), and aligned `#seq` / timestamp / `✓ Done` baseline metrics.
 - **Cleaner T3 Board Link Guidance in `skills/bswarm/SKILL.md`** ([`4489add`](https://github.com/cooodyli/bridgeSwarm/commit/4489add)):
   - Removed `preview_open` auto-launch instructions from `skills/bswarm/SKILL.md` to avoid opening a duplicate browser tab alongside the native `@bridgeswarm/t3-frontend` Swarm sidebar, replacing it with an optional live Hive Board URL hint (`http://127.0.0.1:19388/?conversationId=<swarm_id>`) for non-T3 or standard T3 users.
 
