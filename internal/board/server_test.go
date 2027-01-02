@@ -406,3 +406,30 @@ func TestSwarmStallEndpointAndSnapshotField(t *testing.T) {
 		t.Fatalf("/api/swarm/stall unknown status = %d, want 404", rec404.Code)
 	}
 }
+
+func TestIsValidSwarmID(t *testing.T) {
+	valid := []string{
+		"2688e2a2-04ff-4fbd-b042-fa67bf31267e",
+		"mcp:launch:34189c670e07a7d5c06bb6ebc2f9034ff4484ef806aaa346731a8a008a95fe8e",
+		"thread:delegated-task:command%3Amcp%3Af66d53f4-3f7e-4aef-842e-e92c83d154b6%3Adelegate-task%3Aabc",
+	}
+	for _, id := range valid {
+		if !isValidSwarmID(id) {
+			t.Errorf("isValidSwarmID(%q) = false, want true", id)
+		}
+	}
+	invalid := []string{
+		"",
+		"../etc/passwd",
+		"foo/../bar",
+		"foo/bar",
+		"foo\\bar",
+		".hidden",
+		":leading-colon",
+	}
+	for _, id := range invalid {
+		if isValidSwarmID(id) {
+			t.Errorf("isValidSwarmID(%q) = true, want false", id)
+		}
+	}
+}

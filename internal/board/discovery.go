@@ -75,7 +75,7 @@ type rawBoardMessage struct {
 }
 
 var (
-	safeIDRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+	safeIDRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:%-]{0,255}$`)
 	roleWorkerRe   = regexp.MustCompile(`^(narrator|monitor)(?:-\d+)?$`)
 	narratorNameRe = regexp.MustCompile(`^narrator(?:-(\d+))?$`)
 )
