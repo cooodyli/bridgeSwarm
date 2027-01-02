@@ -6,7 +6,7 @@ import {
   isOpenThreadMessage,
   resolveSwarmLookupIds,
 } from "./swarmBoard.logic.ts";
-import { useLocalSwarmList } from "./useSwarmLiveState.ts";
+import { useLocalSwarmList, useSwarmLiveState } from "./useSwarmLiveState.ts";
 import { cn } from "./utils.ts";
 
 export interface SwarmPanelProps {
@@ -216,7 +216,13 @@ export function SwarmPanel({
   const themeMode: "dark" | "light" = theme ?? detectDocumentTheme();
   const iframeUrl = buildSwarmBoardIframeUrl(effectiveId, themeMode, baseUrl);
   const selectedItem = swarms.find((s) => s.swarmId === effectiveId) ?? null;
-  const selectedActive = (selectedItem?.activeWorkers ?? 0) > 0;
+  const { summary: selectedSummary } = useSwarmLiveState(effectiveId, baseUrl);
+  const selectedWorkingCount = selectedSummary?.workingCount ?? 0;
+  const selectedActive = selectedWorkingCount > 0;
+  const selectedTaskProgress =
+    selectedSummary && selectedSummary.totalWorkers > 0
+      ? `${selectedSummary.doneCount}/${selectedSummary.totalWorkers}`
+      : null;
   const currentHasSwarm = matchedCurrentItem !== null;
   const candidateSet = new Set(candidateIds);
   const otherSwarms = swarms.filter((s) => !candidateSet.has(s.swarmId));
@@ -287,7 +293,11 @@ export function SwarmPanel({
               {selectedActive ? (
                 <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-emerald-600 dark:text-emerald-400">
                   <span className="size-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                  {selectedItem?.activeWorkers}
+                  {selectedTaskProgress ?? selectedWorkingCount}
+                </span>
+              ) : selectedTaskProgress ? (
+                <span className="shrink-0 text-[10.5px] font-mono text-muted-foreground">
+                  {selectedTaskProgress}
                 </span>
               ) : null}
             </span>

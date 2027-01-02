@@ -140,17 +140,18 @@ export function isDonePost(msg: SwarmRawMessage | undefined): boolean {
 function classifyMemberState(
   m: SwarmRawMember,
   lastPost: SwarmRawMessage | undefined,
+  hasAnyDonePost: boolean,
   swarmClosed: boolean,
 ): SwarmMemberVisualState {
   if (m.error || m.stuck) return "error";
   if (m.killed || m.phase === "KILLED" || m.state === "killed" || m.status === "killed") {
     return "done";
   }
-  const s = (m.state ?? m.status ?? "").toLowerCase();
-  if (s === "working" || s === "running" || m.wake_mode === "working") {
+  const s = (m.state ?? m.status ?? m.wake_mode ?? "").toLowerCase();
+  if (s === "working" || s === "running") {
     return "working";
   }
-  if (lastPost && (swarmClosed || isDonePost(lastPost))) {
+  if (hasAnyDonePost || (lastPost && (swarmClosed || isDonePost(lastPost)))) {
     return "done";
   }
   return "waiting";
@@ -172,22 +173,30 @@ export function summarizeSwarmState(data: SwarmApiResponse | null): SwarmLiveSum
 
   const messages = Array.isArray(data.messages) ? data.messages : [];
   const lastPostByAgent = new Map<string, SwarmRawMessage>();
+  const doneAgents = new Set<string>();
   for (const msg of messages) {
-    if (msg.agent) lastPostByAgent.set(msg.agent.toLowerCase(), msg);
+    if (!msg.agent) continue;
+    const key = msg.agent.toLowerCase();
+    lastPostByAgent.set(key, msg);
+    if (isDonePost(msg)) doneAgents.add(key);
   }
 
   const allMembers = normalizeMembers(data.members);
-  const rawWorkers = allMembers.filter((m) => {
-    const role = (m.role ?? "").toLowerCase();
-    const name = (m.name ?? "").toLowerCase();
-    if (role === "coordinator" || name === "coordinator") return false;
-    if (role === "narrator" || role === "monitor") return false;
-    return Boolean(m.name);
-  });
+  const roleByName = new Map<string, string>();
+  for (const m of allMembers) {
+    if (m.name) roleByName.set(m.name.toLowerCase(), (m.role ?? "").toLowerCase());
+  }
+  const isHiddenRole = (name: string, role?: string) => {
+    const n = name.toLowerCase();
+    const r = (role ?? roleByName.get(n) ?? "").toLowerCase();
+    return r === "coordinator" || n === "coordinator" || r === "narrator" || r === "monitor";
+  };
+
+  const rawWorkers = allMembers.filter((m) => Boolean(m.name) && !isHiddenRole(m.name!, m.role));
 
   const anyStillWorking = rawWorkers.some((m) => {
     if (m.killed) return false;
-    const s = (m.state ?? m.status ?? "").toLowerCase();
+    const s = (m.state ?? m.status ?? m.wake_mode ?? "").toLowerCase();
     return s === "working" || s === "running";
   });
   const coordinatorLastPost = lastPostByAgent.get("coordinator");
@@ -195,12 +204,13 @@ export function summarizeSwarmState(data: SwarmApiResponse | null): SwarmLiveSum
 
   const workers: SwarmMemberSummary[] = rawWorkers.map((m) => {
     const name = m.name ?? "worker";
-    const lastPost = lastPostByAgent.get(name.toLowerCase());
+    const key = name.toLowerCase();
+    const lastPost = lastPostByAgent.get(key);
     return {
       name,
       role: m.role ?? "worker",
       model: m.model ?? "",
-      state: classifyMemberState(m, lastPost, swarmClosed),
+      state: classifyMemberState(m, lastPost, doneAgents.has(key), swarmClosed),
       activity: m.activity?.trim() || null,
       unread: typeof m.unread === "number" ? m.unread : 0,
       t3ThreadId: m.t3_thread_id?.trim() || null,
@@ -211,17 +221,51 @@ export function summarizeSwarmState(data: SwarmApiResponse | null): SwarmLiveSum
   const waitingCount = workers.filter((w) => w.state === "waiting").length;
   const errorCount = workers.filter((w) => w.state === "error").length;
 
-  // Align doneCount/totalWorkers with official hive.js: prefer narrator workstreams if present,
-  // otherwise use worker states (where parked workers whose last post is [done] count as done).
+  // Align progress semantics 1:1 with Hive Board Tasks (computeTasksData in app.js):
+  // prefer narrator workstreams if present; else use explicit plan.threads/plan.tasks;
+  // only fall back to scanning roster workers when plan.json defines no explicit tasks.
   const narratorWorkstreams = Array.isArray(data.view?.json?.workstreams)
     ? data.view.json.workstreams.filter((w) => Boolean(w?.title))
     : [];
-  const totalWorkers =
-    narratorWorkstreams.length > 0 ? narratorWorkstreams.length : workers.length;
-  const doneCount =
-    narratorWorkstreams.length > 0
-      ? narratorWorkstreams.filter((w) => w.state === "done").length
-      : workers.filter((w) => w.state === "done").length;
+
+  let totalWorkers: number;
+  let doneCount: number;
+  if (narratorWorkstreams.length > 0) {
+    totalWorkers = narratorWorkstreams.length;
+    doneCount = narratorWorkstreams.filter((w) => w.state === "done").length;
+  } else {
+    const workerStateByName = new Map(workers.map((w) => [w.name.toLowerCase(), w.state]));
+    const taskKeys = new Set<string>();
+    const addTaskKey = (k: unknown) => {
+      if (typeof k !== "string" || !k) return;
+      if (isHiddenRole(k)) return;
+      const lower = k.toLowerCase();
+      if (!workerStateByName.has(lower) && !data.plan?.tasks?.[k]) return;
+      taskKeys.add(lower);
+    };
+    const planThreads = Array.isArray(data.plan?.threads) ? data.plan.threads : [];
+    for (const th of planThreads) {
+      if (Array.isArray(th?.tasks)) th.tasks.forEach(addTaskKey);
+    }
+    const planTasks = data.plan?.tasks;
+    if (planTasks && typeof planTasks === "object") {
+      Object.keys(planTasks).forEach(addTaskKey);
+    }
+    // Only fall back to scanning roster workers when plan.json defines no explicit tasks.
+    if (taskKeys.size === 0) {
+      for (const w of workers) {
+        taskKeys.add(w.name.toLowerCase());
+      }
+    }
+    totalWorkers = taskKeys.size;
+    doneCount = 0;
+    for (const key of taskKeys) {
+      const st = workerStateByName.get(key);
+      if (st === "done" || (st === undefined && doneAgents.has(key))) {
+        doneCount += 1;
+      }
+    }
+  }
 
   const last = messages.length > 0 ? messages[messages.length - 1] : null;
   const latestMessage = last
