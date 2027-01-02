@@ -7,8 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.1.3] - 2027-01-03
 
+### Added
+
+- **Sidebar Task Tree Preview & Polished `SwarmLiveStrip` in `@bridgeswarm/t3-frontend`** ([`f18c8bc`](https://github.com/cooodyli/bridgeSwarm/commit/f18c8bc)):
+  - Added curved tree-connected task preview rows beneath `SwarmDetailsSection` (`Swarm Progress`), showing up to 5 tasks sorted by `Running -> Error -> Waiting -> Done` (aligned with Hive Board's Tasks view) plus a `+ View all (N)` footer.
+  - Extracted shared `ProviderStatusBadge` (`ProviderBadge.tsx`) with crisp vector provider icons (anti-aliased Antigravity, OpenAI, Claude, Gemini, CLI) + status dots, bold `@worker` labels, and unified `Running` / `Waiting` / `Done` / `Error` status labels.
+  - Upgraded `SwarmLiveStrip` active worker pills to use `ProviderStatusBadge` + bold `@worker` + live activity (up to 3 pills with rounded `+N` overflow badge), and refined idle/done previews with `#seq` + bold agent + `✓ Done` badge.
+- **Coordinator Model & Provider Backfill from T3 SQLite** ([`b30db68`](https://github.com/cooodyli/bridgeSwarm/commit/b30db68)):
+  - Extended `internal/driver/t3/sqlite_reader.go` (`extractRunModel`) and `internal/board/discovery.go` to read `modelSelection.model` from `orchestration_v2_projection_runs` and backfill `coordinator`'s real provider/model when `members.json` leaves it blank.
+
 ### Fixed
 
+- **Hive Board SVG Anti-Aliasing, Quoted Task Keys & Filter Count Alignment** ([`d701f1d`](https://github.com/cooodyli/bridgeSwarm/commit/d701f1d)):
+  - Replaced `<mask>` + 11 `<feGaussianBlur>` filters in the Antigravity provider mark (`bees.js`) with pure-vector `<clipPath>` + smooth `<radialGradient>` + `shape-rendering="geometricPrecision"` to eliminate aliasing at 12–16px.
+  - Stripped accidental wrapping quotes (`"..."` / `'...'`) from `plan.tasks` keys in `app.js` to prevent phantom duplicate task entries.
+  - Aligned numeric counts with text labels in Hive Board Tasks filter pills and section headers (`styles.css`) via inherited font family + `font-variant-numeric: tabular-nums; line-height: 1;`.
 - **Support T3 MCP-Launched Colon Swarm IDs in Hive Board Discovery** ([`8fdfad8`](https://github.com/cooodyli/bridgeSwarm/commit/8fdfad8)):
   - Relaxed `safeIDRe` in `internal/board/discovery.go` to allow `:` and `%` (up to 256 chars, while continuing to reject path traversal `..`, `/`, `\`, and leading `.`/`:`), fixing silent discovery/API skips for T3 MCP-launched thread IDs such as `mcp:launch:<hex>` and delegated child thread IDs.
 - **Unified Tasks Progress & Live Active Status in `@bridgeswarm/t3-frontend`** ([`5855741`](https://github.com/cooodyli/bridgeSwarm/commit/5855741)):

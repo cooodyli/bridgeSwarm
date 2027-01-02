@@ -6,8 +6,21 @@
 
 ## [0.1.3] - 2027-01-03
 
+### 新增
+
+- **`@bridgeswarm/t3-frontend` 侧边栏任务树预览与 `SwarmLiveStrip` 视觉升级**（[`f18c8bc`](https://github.com/cooodyli/bridgeSwarm/commit/f18c8bc)）：
+  - 在 `SwarmDetailsSection`（`Swarm Progress`）下层新增带层级圆角连线的任务列表，按 `Running -> Error -> Waiting -> Done` 排序（与 Hive Board Tasks 模块完全对齐），最多展示 5 项并提供 `+ View all (N)` 入口。
+  - 抽离公共组件 `ProviderStatusBadge`（`ProviderBadge.tsx`），内置抗锯齿纯矢量 Provider 图标（Antigravity、OpenAI、Claude、Gemini、CLI）+ 状态点、加粗 `@worker` 名称与统一 `Running` / `Waiting` / `Done` / `Error` 状态文案。
+  - 升级输入框上方 `SwarmLiveStrip`：运行态 Worker 胶囊集成 `ProviderStatusBadge` + 加粗 `@worker` + 实时活动（最多 3 个并附圆角 `+N` 溢出徽章）；完成/空闲态升级为 `#seq` + 加粗发送者 + `✓ Done` 徽章并自动清理重复 `[done]` 前缀。
+- **从 T3 SQLite 自动补全 Coordinator 真实模型与 Provider 图标**（[`b30db68`](https://github.com/cooodyli/bridgeSwarm/commit/b30db68)）：
+  - 扩展 `internal/driver/t3/sqlite_reader.go`（`extractRunModel`）与 `internal/board/discovery.go`，从 `orchestration_v2_projection_runs` 读取 `modelSelection.model`，当 `members.json` 中 `coordinator.model` 为空时自动回填真实模型与 Provider。
+
 ### 修复
 
+- **Hive Board Antigravity 图标抗锯齿、引号任务去重与筛选计数对齐**（[`d701f1d`](https://github.com/cooodyli/bridgeSwarm/commit/d701f1d)）：
+  - 将 `bees.js` 中 Antigravity 图标由 `<mask>` + 11 个 `<feGaussianBlur>` 重写为纯矢量 `<clipPath>` + 平滑 `<radialGradient>` + `shape-rendering="geometricPrecision"`，彻底消除 12–16px 小尺寸锯齿。
+  - 在 `app.js` 中自动剥离 `plan.tasks` 键名外层误带引号（`"..."` / `'...'`），避免侧边栏与看板出现幽灵重复任务。
+  - 修复 `styles.css` 中 Tasks 筛选胶囊与分组标题内文字和数字基线不齐问题，统一继承字体族并启用 `font-variant-numeric: tabular-nums; line-height: 1;`。
 - **支持 T3 MCP 启动的含冒号 Swarm ID 发现与查询**（[`8fdfad8`](https://github.com/cooodyli/bridgeSwarm/commit/8fdfad8)）：
   - 放宽 `internal/board/discovery.go` 中 `safeIDRe` 正则，允许 `:` 与 `%` 字符并扩展长度上限至 256（继续严格拦截 `..`、`/`、`\` 与前导 `.`/`:` 防路径穿越），修复 `mcp:launch:<hex>` 等 T3 MCP 启动线程无法被 `/api/swarms` 发现、导致看板与侧边栏不触发的问题。
 - **`@bridgeswarm/t3-frontend` 统一 Tasks 进度口径与实时活跃态对齐**（[`5855741`](https://github.com/cooodyli/bridgeSwarm/commit/5855741)）：
