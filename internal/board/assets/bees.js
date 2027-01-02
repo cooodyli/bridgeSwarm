@@ -269,26 +269,23 @@
   function providerIconSvg(kind, size = 12) {
     const s = Number(size) || 12;
     if (kind === 'antigravity') {
-      const id1 = `bs-ag-a-${++gradUid}`;
-      const id2 = `bs-ag-b-${gradUid}`;
-      // Authentic open-arch rainbow ribbon "A" (thick rounded apex, semicircular hollow arch, two flared feet).
-      return `<svg class="prov-svg prov-antigravity" viewBox="0 0 24 24" width="${s}" height="${s}" fill="none" aria-hidden="true">` +
+      const uid = `bsag${++gradUid}`;
+      const p = 'M144.248 149.062C151.748 154.688 162.998 150.938 152.685 140.625C121.748 110.625 128.31 28.125 89.8727 28.125C51.4352 28.125 57.9977 110.625 27.0602 140.625C15.8102 151.875 27.9977 154.688 35.4977 149.062C64.5602 129.375 62.6852 94.6875 89.8727 94.6875C117.06 94.6875 115.185 129.375 144.248 149.062Z';
+      return `<svg class="prov-svg prov-antigravity" viewBox="16 22 148 138" width="${s}" height="${s}" fill="none" shape-rendering="geometricPrecision" aria-hidden="true">` +
         `<defs>` +
-        `<linearGradient id="${id1}" x1="4" y1="19" x2="20" y2="5" gradientUnits="userSpaceOnUse">` +
-        `<stop offset="0%" stop-color="#1a73e8"/>` +
-        `<stop offset="32%" stop-color="#34a853"/>` +
-        `<stop offset="58%" stop-color="#fbbc05"/>` +
-        `<stop offset="80%" stop-color="#ea4335"/>` +
-        `<stop offset="100%" stop-color="#4285f4"/>` +
-        `</linearGradient>` +
-        `<radialGradient id="${id2}" cx="50%" cy="85%" r="65%">` +
-        `<stop offset="0%" stop-color="#4285f4" stop-opacity="0.88"/>` +
-        `<stop offset="65%" stop-color="#4285f4" stop-opacity="0"/>` +
-        `</radialGradient>` +
+        `<clipPath id="${uid}_c"><path d="${p}"/></clipPath>` +
+        `<radialGradient id="${uid}_g" cx="46" cy="74" r="62" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#00B95C"/><stop offset="48%" stop-color="#00B95C" stop-opacity="0.88"/><stop offset="100%" stop-color="#00B95C" stop-opacity="0"/></radialGradient>` +
+        `<radialGradient id="${uid}_y" cx="84" cy="34" r="56" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FFE432"/><stop offset="45%" stop-color="#FBBC04" stop-opacity="0.9"/><stop offset="100%" stop-color="#FBBC04" stop-opacity="0"/></radialGradient>` +
+        `<radialGradient id="${uid}_r" cx="128" cy="52" r="58" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FC413D"/><stop offset="45%" stop-color="#FC413D" stop-opacity="0.88"/><stop offset="100%" stop-color="#FC413D" stop-opacity="0"/></radialGradient>` +
+        `<radialGradient id="${uid}_b" cx="128" cy="142" r="82" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#3186FF"/><stop offset="50%" stop-color="#3186FF" stop-opacity="0.85"/><stop offset="100%" stop-color="#3186FF" stop-opacity="0"/></radialGradient>` +
         `</defs>` +
-        `<path d="M5.4 19.6c-1.2 0-1.95-1.15-1.4-2.25C6.45 12.4 8.7 5.2 12 5.2s5.55 7.2 8 12.15c.55 1.1-.2 2.25-1.4 2.25-1.25 0-2.05-.65-2.75-2.05-.9-1.8-2.15-3.95-3.85-3.95s-2.95 2.15-3.85 3.95c-.7 1.4-1.5 2.05-2.75 2.05Z" fill="url(#${id1})"/>` +
-        `<path d="M5.4 19.6c-1.2 0-1.95-1.15-1.4-2.25C6.45 12.4 8.7 5.2 12 5.2s5.55 7.2 8 12.15c.55 1.1-.2 2.25-1.4 2.25-1.25 0-2.05-.65-2.75-2.05-.9-1.8-2.15-3.95-3.85-3.95s-2.95 2.15-3.85 3.95c-.7 1.4-1.5 2.05-2.75 2.05Z" fill="url(#${id2})"/>` +
-        `</svg>`;
+        `<g clip-path="url(#${uid}_c)">` +
+        `<rect x="16" y="22" width="148" height="138" fill="#3186FF"/>` +
+        `<rect x="16" y="22" width="148" height="138" fill="url(#${uid}_g)"/>` +
+        `<rect x="16" y="22" width="148" height="138" fill="url(#${uid}_y)"/>` +
+        `<rect x="16" y="22" width="148" height="138" fill="url(#${uid}_r)"/>` +
+        `<rect x="16" y="22" width="148" height="138" fill="url(#${uid}_b)"/>` +
+        `</g></svg>`;
     }
     if (kind === 'openai') {
       return `<svg class="prov-svg prov-openai" viewBox="100 100 411 411" width="${s}" height="${s}" aria-hidden="true">` +

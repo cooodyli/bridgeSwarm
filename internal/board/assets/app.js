@@ -467,7 +467,13 @@
     const msgs = graphMsgs(snap);
     const doneSet = workerDoneSet(msgs);
     const plan = parsePlan(snap) || {};
-    const planTasks = (plan.tasks && typeof plan.tasks === 'object') ? plan.tasks : {};
+    const stripTaskQuotes = (v) => String(v || '').trim().replace(/^["']+|["']+$/g, '').trim();
+    const rawPlanTasks = (plan.tasks && typeof plan.tasks === 'object') ? plan.tasks : {};
+    const planTasks = {};
+    for (const [k, v] of Object.entries(rawPlanTasks)) {
+      const ck = stripTaskQuotes(k);
+      if (ck && typeof v === 'string' && !planTasks[ck]) planTasks[ck] = v;
+    }
     const planThreads = Array.isArray(plan.threads) ? plan.threads : [];
 
     const latestByAgent = new Map();
