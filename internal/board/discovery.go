@@ -33,6 +33,8 @@ type MemberLiveStatus struct {
 	Activity     string // short description of current tool/activity
 	ActivityKind string // "tool" | "thinking" | ""
 	Steps        int    // optional step count
+	Provider     string // optional provider name (e.g. "antigravity", "codex", "claude")
+	Model        string // optional full model ID (e.g. "antigravity/gemini-4-neon")
 }
 
 // LiveStatusProvider resolves real-time worker status by conversation/thread ID.
@@ -675,6 +677,13 @@ func (s *Server) buildSnapshot(ctx context.Context, loc SwarmLocation, convID, v
 					}
 					if live.Steps > 0 {
 						steps = live.Steps
+					}
+					if model == "" {
+						if live.Model != "" {
+							model = live.Model
+						} else if live.Provider != "" {
+							model = live.Provider
+						}
 					}
 				}
 			}

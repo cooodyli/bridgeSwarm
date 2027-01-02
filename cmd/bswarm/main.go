@@ -198,6 +198,8 @@ func (a *t3LiveStatusAdapter) GetMemberStatus(ctx context.Context, threadID stri
 		Activity:     st.Activity,
 		ActivityKind: st.ActivityKind,
 		Steps:        st.Steps,
+		Provider:     st.Provider,
+		Model:        st.Model,
 	}, true
 }
 

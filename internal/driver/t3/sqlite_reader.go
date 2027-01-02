@@ -21,6 +21,7 @@ type ThreadStatus struct {
 	ActivityKind string
 	Steps        int
 	Provider     string
+	Model        string
 	UpdatedAt    time.Time
 }
 
@@ -127,17 +128,18 @@ func (r *SQLiteReader) GetThreadStatus(ctx context.Context, threadID string) (Th
 	found := false
 
 	// 1. Primary source: orchestration_v2_projection_runs (indexed by (thread_id, ordinal)).
-	var runStatus, provider, requestedAt, completedAt string
+	var runStatus, provider, requestedAt, completedAt, runPayload string
 	err = db.QueryRowContext(qctx, `
-		SELECT status, COALESCE(provider, ''), COALESCE(requested_at, ''), COALESCE(completed_at, '')
+		SELECT status, COALESCE(provider, ''), COALESCE(requested_at, ''), COALESCE(completed_at, ''), COALESCE(payload_json, '')
 		FROM orchestration_v2_projection_runs
 		WHERE thread_id = ?
 		ORDER BY ordinal DESC
 		LIMIT 1
-	`, threadID).Scan(&runStatus, &provider, &requestedAt, &completedAt)
+	`, threadID).Scan(&runStatus, &provider, &requestedAt, &completedAt, &runPayload)
 	if err == nil {
 		found = true
 		result.Provider = provider
+		result.Model = extractRunModel(provider, runPayload)
 		result.Status = mapRunStatus(runStatus)
 		if ts := parseTimestamp(completedAt); !ts.IsZero() {
 			result.UpdatedAt = ts
@@ -307,4 +309,36 @@ func parseTimestamp(s string) time.Time {
 		}
 	}
 	return time.Time{}
+}
+
+func extractRunModel(provider, payloadJSON string) string {
+	prov := strings.TrimSpace(provider)
+	var p struct {
+		Model          string `json:"model"`
+		ExecutedModel  string `json:"executedModel"`
+		ModelSelection *struct {
+			InstanceID string `json:"instanceId"`
+			Model      string `json:"model"`
+		} `json:"modelSelection"`
+	}
+	if strings.TrimSpace(payloadJSON) != "" {
+		_ = json.Unmarshal([]byte(payloadJSON), &p)
+	}
+	model := strings.TrimSpace(p.Model)
+	if model == "" && p.ModelSelection != nil {
+		model = strings.TrimSpace(p.ModelSelection.Model)
+		if prov == "" {
+			prov = strings.TrimSpace(p.ModelSelection.InstanceID)
+		}
+	}
+	if model == "" {
+		model = strings.TrimSpace(p.ExecutedModel)
+	}
+	if model == "" {
+		return prov
+	}
+	if prov != "" && !strings.Contains(model, "/") {
+		return prov + "/" + model
+	}
+	return model
 }
