@@ -151,4 +151,40 @@ describe("swarmBoard.logic", () => {
     assert.equal(glyphSource.includes("size-full"), false);
     assert.equal(/hive\.js/i.test(glyphSource), false);
   });
+
+  it("aligns tasks with explicit plan.tasks and sorts by working -> error -> waiting -> done", () => {
+    const summary = summarizeSwarmState({
+      swarm: "swarm-tasks-order",
+      plan: {
+        tasks: {
+          alpha: "Finished API task",
+          beta: "Queued follow-up task",
+          gamma: "Active engine task",
+        },
+      },
+      members: [
+        { name: "coordinator", role: "coordinator", status: "waiting" },
+        { name: "alpha", role: "worker", status: "waiting", wake_mode: "working" },
+        { name: "beta", role: "worker", status: "waiting" },
+        { name: "gamma", role: "worker", status: "working", t3_thread_id: "thr-gamma" },
+        { name: "extra-bench", role: "worker", status: "waiting" },
+      ],
+      messages: [
+        { seq: 1, agent: "alpha", text: "@coordinator [done] alpha complete" },
+      ],
+    });
+    assert.ok(summary);
+    assert.equal(summary.totalWorkers, 3);
+    assert.equal(summary.doneCount, 1);
+    assert.equal(summary.workingCount, 1);
+    assert.deepEqual(
+      summary.tasks.map((t) => [t.worker, t.state, t.title]),
+      [
+        ["gamma", "working", "Active engine task"],
+        ["beta", "waiting", "Queued follow-up task"],
+        ["alpha", "done", "Finished API task"],
+      ],
+    );
+    assert.equal(summary.tasks[0]?.t3ThreadId, "thr-gamma");
+  });
 });

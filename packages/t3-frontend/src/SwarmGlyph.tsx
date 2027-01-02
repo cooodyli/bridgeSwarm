@@ -3,13 +3,54 @@ import { resolveSwarmGlyphClassName } from "./utils.ts";
 export interface SwarmGlyphProps {
   readonly className?: string;
   /**
-   * When true: awake 22x18 chibi pixel queen-bee in a lively tilted airborne posture with 2-frame double-wing flapping and a calm green dot.
-   * When false: resting 22x18 chibi pixel queen-bee with gentle breathing float, closed eye, and a softly drifting pixel "z".
+   * When true: awake 22x18 chibi pixel bee in a lively tilted airborne posture with 2-frame double-wing flapping and a calm green dot.
+   * When false: resting 22x18 chibi pixel bee with gentle breathing float, closed eye, and a softly drifting pixel "z".
    */
   readonly active?: boolean;
+  /**
+   * Optional worker roster name. When set, renders a crownless worker chibi-bee tinted
+   * deterministically with the exact same palette as Hive Board (`bees.js`).
+   */
+  readonly workerName?: string | undefined;
 }
 
 type Pixel = readonly [number, number, string];
+
+const WORKER_PALETTE = [
+  "#3b82f6", // cobalt
+  "#10b981", // emerald
+  "#8b5cf6", // violet
+  "#ec4899", // rose
+  "#06b6d4", // cyan
+  "#f97316", // tangerine
+  "#6366f1", // indigo
+  "#14b8a6", // teal
+  "#a855f7", // orchid
+  "#0ea5e9", // sky
+];
+
+function hashWorkerName(name: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < name.length; i += 1) {
+    h ^= name.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function mixHex(hexA: string, hexB: string, t: number): string {
+  const parse = (hex: string): [number, number, number] => {
+    const clean = hex.replace("#", "");
+    const n = parseInt(clean, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  };
+  const [r1, g1, b1] = parse(hexA);
+  const [r2, g2, b2] = parse(hexB);
+  const r = Math.round(r1 + (r2 - r1) * t);
+  const g = Math.round(g1 + (g2 - g1) * t);
+  const b = Math.round(b1 + (b2 - b1) * t);
+  return `rgb(${r},${g},${b})`;
+}
 
 const O = "#3d2422"; // warm dark-chocolate outline
 const H = "#fff2b2"; // bright cream-tinted specular highlight
@@ -18,20 +59,21 @@ const D = "#dd9a2c"; // soft amber belly shadow
 const S = "#523228"; // warm dark-brown bee stripe
 const B = "#ff9fb2"; // rosy pink cheek
 
+const CROWN_PIXELS: ReadonlyArray<Pixel> = [
+  [6, 3, "#ffe88a"], [8, 3, "#ffe88a"], [10, 3, "#ffe88a"],
+  [6, 4, "#e6a62c"], [7, 4, "#f7c948"], [8, 4, "#e5536a"], [9, 4, "#f7c948"], [10, 4, "#e6a62c"],
+];
+
 const WO = "#5b9be0"; // crisp sky-blue wing outline
 const WM = "#b7dcff"; // translucent mid sky-blue wing fill
 const WH = "#f0f8ff"; // bright ice-white inner wing highlight
 const WB = "#93c5fd"; // slightly deeper tint for back wing layer
 
-// Original 22x18 plump chibi queen-bee silhouette (eye slot x=5..6, y=9..10 swapped by active state).
+// Original 22x18 plump chibi bee body silhouette (eye slot x=5..6, y=9..10 swapped by active state).
 const BODY_PIXELS: ReadonlyArray<Pixel> = [
-  // Delicate curved forehead antennae (peeking cleanly in front of the crown)
+  // Delicate curved forehead antennae
   [3, 5, O], [2, 4, O], [1, 4, O],
   [4, 4, O], [4, 3, O], [3, 3, O],
-
-  // Neat 3-point golden crown with tiny ruby gem
-  [6, 3, "#ffe88a"], [8, 3, "#ffe88a"], [10, 3, "#ffe88a"],
-  [6, 4, "#e6a62c"], [7, 4, "#f7c948"], [8, 4, "#e5536a"], [9, 4, "#f7c948"], [10, 4, "#e6a62c"],
 
   // Top outline (y=5)
   [5, 5, O], [6, 5, O], [7, 5, O], [8, 5, O], [9, 5, O], [10, 5, O], [11, 5, O], [12, 5, O], [13, 5, O], [14, 5, O], [15, 5, O],
@@ -125,7 +167,23 @@ const WING_UP: ReadonlyArray<Pixel> = [
   [15, 5, WO], [16, 5, WO],
 ];
 
-export function SwarmGlyph({ className, active = false }: SwarmGlyphProps) {
+export function SwarmGlyph({ className, active = false, workerName }: SwarmGlyphProps) {
+  const isWorker = Boolean(workerName && workerName.trim() !== "" && workerName !== "coordinator");
+  const baseHex = isWorker
+    ? WORKER_PALETTE[hashWorkerName(workerName!.trim()) % WORKER_PALETTE.length]!
+    : Y;
+  const hiColor = isWorker ? mixHex(baseHex, "#ffffff", 0.52) : H;
+  const midColor = isWorker ? mixHex(baseHex, "#ffffff", 0.14) : Y;
+  const darkColor = isWorker ? mixHex(baseHex, "#1e1b4b", 0.24) : D;
+
+  const mapFill = (fill: string) => {
+    if (!isWorker) return fill;
+    if (fill === H) return hiColor;
+    if (fill === Y) return midColor;
+    if (fill === D) return darkColor;
+    return fill;
+  };
+
   const eyePixels = active ? EYE_OPEN : EYE_SLEEP;
 
   return (
@@ -171,11 +229,16 @@ export function SwarmGlyph({ className, active = false }: SwarmGlyphProps) {
           }}
         >
           <g>
+            {!isWorker
+              ? CROWN_PIXELS.map(([x, y, fill], idx) => (
+                  <rect key={`c-${idx}`} x={x} y={y} width="1" height="1" fill={fill} />
+                ))
+              : null}
             {BODY_PIXELS.map(([x, y, fill], idx) => (
-              <rect key={idx} x={x} y={y} width="1" height="1" fill={fill} />
+              <rect key={idx} x={x} y={y} width="1" height="1" fill={mapFill(fill)} />
             ))}
             {eyePixels.map(([x, y, fill], idx) => (
-              <rect key={`e-${idx}`} x={x} y={y} width="1" height="1" fill={fill} />
+              <rect key={`e-${idx}`} x={x} y={y} width="1" height="1" fill={mapFill(fill)} />
             ))}
           </g>
           <g

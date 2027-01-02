@@ -1,4 +1,10 @@
 export { SwarmGlyph, type SwarmGlyphProps } from "./SwarmGlyph.tsx";
+export {
+  ProviderStatusBadge,
+  classifyProvider,
+  type ProviderKind,
+  type ProviderStatusBadgeProps,
+} from "./ProviderBadge.tsx";
 export { SwarmLiveStrip, type SwarmLiveStripProps } from "./SwarmLiveStrip.tsx";
 export { SwarmDetailsSection, type SwarmDetailsSectionProps } from "./SwarmDetailsSection.tsx";
 export { SwarmPanel, type SwarmPanelProps } from "./SwarmPanel.tsx";
@@ -24,6 +30,7 @@ export {
   type SwarmApiResponse,
   type SwarmMemberVisualState,
   type SwarmMemberSummary,
+  type SwarmTaskSummary,
   type SwarmLiveSummary,
   type SwarmLookupIds,
   type BridgeSwarmOpenThreadMessage,

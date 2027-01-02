@@ -89,12 +89,22 @@ export interface SwarmMemberSummary {
   readonly t3ThreadId: string | null;
 }
 
+export interface SwarmTaskSummary {
+  readonly id: string;
+  readonly worker: string;
+  readonly model: string;
+  readonly title: string;
+  readonly state: SwarmMemberVisualState;
+  readonly t3ThreadId: string | null;
+}
+
 export interface SwarmLiveSummary {
   readonly swarmId: string;
   readonly title: string;
   readonly source: SwarmSource | string | null;
   readonly goalLine: string | null;
   readonly workers: readonly SwarmMemberSummary[];
+  readonly tasks: readonly SwarmTaskSummary[];
   readonly totalWorkers: number;
   readonly workingCount: number;
   readonly waitingCount: number;
@@ -174,11 +184,29 @@ export function summarizeSwarmState(data: SwarmApiResponse | null): SwarmLiveSum
   const messages = Array.isArray(data.messages) ? data.messages : [];
   const lastPostByAgent = new Map<string, SwarmRawMessage>();
   const doneAgents = new Set<string>();
+  const briefByAgent = new Map<string, string>();
   for (const msg of messages) {
-    if (!msg.agent) continue;
-    const key = msg.agent.toLowerCase();
-    lastPostByAgent.set(key, msg);
-    if (isDonePost(msg)) doneAgents.add(key);
+    if (msg.agent) {
+      const key = msg.agent.toLowerCase();
+      lastPostByAgent.set(key, msg);
+      if (isDonePost(msg)) doneAgents.add(key);
+    }
+    const briefMatch = (msg.text ?? "").match(/^@([a-z0-9][a-z0-9_-]*)\b([\s\S]*)/i);
+    if (briefMatch && briefMatch[1]) {
+      const targetKey = briefMatch[1].toLowerCase();
+      if (!briefByAgent.has(targetKey)) {
+        const firstLine = (briefMatch[2] ?? "")
+          .replace(/^[\s,:–—-]+/, "")
+          .split(/\r?\n/)[0]
+          ?.trim();
+        if (firstLine) {
+          briefByAgent.set(
+            targetKey,
+            firstLine.length > 100 ? `${firstLine.slice(0, 99)}…` : firstLine,
+          );
+        }
+      }
+    }
   }
 
   const allMembers = normalizeMembers(data.members);
@@ -221,51 +249,112 @@ export function summarizeSwarmState(data: SwarmApiResponse | null): SwarmLiveSum
   const waitingCount = workers.filter((w) => w.state === "waiting").length;
   const errorCount = workers.filter((w) => w.state === "error").length;
 
-  // Align progress semantics 1:1 with Hive Board Tasks (computeTasksData in app.js):
+  // Align progress & task ordering 1:1 with Hive Board Tasks (computeTasksData in app.js):
   // prefer narrator workstreams if present; else use explicit plan.threads/plan.tasks;
   // only fall back to scanning roster workers when plan.json defines no explicit tasks.
   const narratorWorkstreams = Array.isArray(data.view?.json?.workstreams)
     ? data.view.json.workstreams.filter((w) => Boolean(w?.title))
     : [];
 
+  const statusRank: Record<SwarmMemberVisualState, number> = {
+    working: 0,
+    error: 1,
+    waiting: 2,
+    done: 3,
+  };
+
   let totalWorkers: number;
   let doneCount: number;
+  let tasks: SwarmTaskSummary[];
   if (narratorWorkstreams.length > 0) {
     totalWorkers = narratorWorkstreams.length;
     doneCount = narratorWorkstreams.filter((w) => w.state === "done").length;
+    tasks = narratorWorkstreams.map((w, idx) => {
+      const rawState = (w.state ?? "").toLowerCase();
+      const st: SwarmMemberVisualState =
+        rawState === "done"
+          ? "done"
+          : rawState === "active" || rawState === "working"
+            ? "working"
+            : rawState === "error"
+              ? "error"
+              : "waiting";
+      return {
+        id: w.id || `ws-${idx}`,
+        worker: w.id || `task-${idx + 1}`,
+        model: "",
+        title: w.title ?? "",
+        state: st,
+        t3ThreadId: null,
+      };
+    });
   } else {
-    const workerStateByName = new Map(workers.map((w) => [w.name.toLowerCase(), w.state]));
-    const taskKeys = new Set<string>();
+    const workerByKey = new Map(workers.map((w) => [w.name.toLowerCase(), w]));
+    const orderedKeys: string[] = [];
+    const seenKeys = new Set<string>();
+    const rawKeyByLower = new Map<string, string>();
+    const stripQuotes = (s: string) => s.trim().replace(/^["']+|["']+$/g, "").trim();
+    const rawPlanTasks = data.plan?.tasks;
+    const planTasks: Record<string, string> = {};
+    if (rawPlanTasks && typeof rawPlanTasks === "object") {
+      for (const [k, v] of Object.entries(rawPlanTasks)) {
+        const cleanK = stripQuotes(k);
+        if (cleanK && typeof v === "string" && !planTasks[cleanK]) {
+          planTasks[cleanK] = v;
+        }
+      }
+    }
     const addTaskKey = (k: unknown) => {
-      if (typeof k !== "string" || !k) return;
-      if (isHiddenRole(k)) return;
-      const lower = k.toLowerCase();
-      if (!workerStateByName.has(lower) && !data.plan?.tasks?.[k]) return;
-      taskKeys.add(lower);
+      if (typeof k !== "string") return;
+      const clean = stripQuotes(k);
+      if (!clean || isHiddenRole(clean)) return;
+      const lower = clean.toLowerCase();
+      if (seenKeys.has(lower)) return;
+      if (!workerByKey.has(lower) && !planTasks[clean]) return;
+      seenKeys.add(lower);
+      orderedKeys.push(lower);
+      rawKeyByLower.set(lower, clean);
     };
     const planThreads = Array.isArray(data.plan?.threads) ? data.plan.threads : [];
     for (const th of planThreads) {
       if (Array.isArray(th?.tasks)) th.tasks.forEach(addTaskKey);
     }
-    const planTasks = data.plan?.tasks;
-    if (planTasks && typeof planTasks === "object") {
-      Object.keys(planTasks).forEach(addTaskKey);
-    }
+    Object.keys(planTasks).forEach(addTaskKey);
     // Only fall back to scanning roster workers when plan.json defines no explicit tasks.
-    if (taskKeys.size === 0) {
+    if (orderedKeys.length === 0) {
       for (const w of workers) {
-        taskKeys.add(w.name.toLowerCase());
+        addTaskKey(w.name);
       }
     }
-    totalWorkers = taskKeys.size;
-    doneCount = 0;
-    for (const key of taskKeys) {
-      const st = workerStateByName.get(key);
-      if (st === "done" || (st === undefined && doneAgents.has(key))) {
-        doneCount += 1;
-      }
-    }
+    tasks = orderedKeys.map((key) => {
+      const worker = workerByKey.get(key);
+      const rawName = rawKeyByLower.get(key) ?? worker?.name ?? key;
+      const planTitle =
+        planTasks && typeof planTasks[rawName] === "string" ? planTasks[rawName].trim() : "";
+      const title = planTitle || briefByAgent.get(key) || `Assigned to @${rawName}`;
+      const st: SwarmMemberVisualState = worker
+        ? worker.state
+        : doneAgents.has(key)
+          ? "done"
+          : "waiting";
+      return {
+        id: key,
+        worker: worker?.name ?? rawName,
+        model: worker?.model ?? "",
+        title,
+        state: st,
+        t3ThreadId: worker?.t3ThreadId ?? null,
+      };
+    });
+    totalWorkers = tasks.length;
+    doneCount = tasks.filter((t) => t.state === "done").length;
   }
+
+  // Sort tasks by status priority (working -> error -> waiting -> done), preserving plan order within each group.
+  tasks = tasks
+    .map((task, index) => ({ task, index }))
+    .sort((a, b) => statusRank[a.task.state] - statusRank[b.task.state] || a.index - b.index)
+    .map(({ task }) => task);
 
   const last = messages.length > 0 ? messages[messages.length - 1] : null;
   const latestMessage = last
@@ -284,6 +373,7 @@ export function summarizeSwarmState(data: SwarmApiResponse | null): SwarmLiveSum
     source: data.source ?? null,
     goalLine: data.plan?.goal?.line?.trim() || null,
     workers,
+    tasks,
     totalWorkers,
     workingCount,
     waitingCount,
