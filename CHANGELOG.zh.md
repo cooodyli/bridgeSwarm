@@ -8,6 +8,8 @@
 
 ### 修复
 
+- **支持 T3 MCP 启动的含冒号 Swarm ID 发现与查询**（[`8fdfad8`](https://github.com/cooodyli/bridgeSwarm/commit/8fdfad8)）：
+  - 放宽 `internal/board/discovery.go` 中 `safeIDRe` 正则，允许 `:` 与 `%` 字符并扩展长度上限至 256（继续严格拦截 `..`、`/`、`\` 与前导 `.`/`:` 防路径穿越），修复 `mcp:launch:<hex>` 等 T3 MCP 启动线程无法被 `/api/swarms` 发现、导致看板与侧边栏不触发的问题。
 - **`@bridgeswarm/t3-frontend` 统一 Tasks 进度口径与实时活跃态对齐**（[`5855741`](https://github.com/cooodyli/bridgeSwarm/commit/5855741)）：
   - 修复 `packages/t3-frontend/src/swarmBoard.logic.ts` 中 `classifyMemberState` 逻辑：仅在 `state`/`status` 均为空时回退读 `wake_mode`，避免 `members.json` 残留的 `wake_mode: "working"` 覆盖后端结合 T3 SQLite 算出的权威 `status: "waiting"`。
   - 将 `SwarmDetailsSection`（`Swarm Progress`）、`SwarmLiveStrip` 与 `SwarmPanel` 全面对齐 Hive Board `computeTasksData` 的 **Tasks 进度语义**：当 `plan.json` 显式定义了 `threads`/`tasks` 时仅统计显式任务，无显式任务时再回退统计 Worker。

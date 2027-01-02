@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Support T3 MCP-Launched Colon Swarm IDs in Hive Board Discovery** ([`8fdfad8`](https://github.com/cooodyli/bridgeSwarm/commit/8fdfad8)):
+  - Relaxed `safeIDRe` in `internal/board/discovery.go` to allow `:` and `%` (up to 256 chars, while continuing to reject path traversal `..`, `/`, `\`, and leading `.`/`:`), fixing silent discovery/API skips for T3 MCP-launched thread IDs such as `mcp:launch:<hex>` and delegated child thread IDs.
 - **Unified Tasks Progress & Live Active Status in `@bridgeswarm/t3-frontend`** ([`5855741`](https://github.com/cooodyli/bridgeSwarm/commit/5855741)):
   - Fixed `classifyMemberState` in `packages/t3-frontend/src/swarmBoard.logic.ts` so stale `wake_mode: "working"` in `members.json` no longer overrides the backend's authoritative live `status: "waiting"` from T3 SQLite.
   - Aligned `SwarmDetailsSection` (`Swarm Progress`), `SwarmLiveStrip`, and `SwarmPanel` 1:1 with Hive Board's `computeTasksData` **Tasks** semantics: use explicit `plan.threads` / `plan.tasks` when defined and only fall back to roster workers when `plan.json` has no explicit tasks.
